@@ -17,7 +17,7 @@ namespace Maintenance.Api.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
-            modelBuilder.Entity("Maintenance.Api.Models.Ticket", b =>
+            modelBuilder.Entity("Maintenance.Api.Data.Entities.TicketEntity", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
@@ -43,7 +43,54 @@ namespace Maintenance.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Status", "CreatedAt");
+
                     b.ToTable("Tickets", (string)null);
+                });
+
+            modelBuilder.Entity("Maintenance.Api.Data.Entities.TicketStatusHistoryEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FromStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("TicketId")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ToStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TicketId", "ChangedAt");
+
+                    b.ToTable("TicketStatusHistories", (string)null);
+                });
+
+            modelBuilder.Entity("Maintenance.Api.Data.Entities.TicketStatusHistoryEntity", b =>
+                {
+                    b.HasOne("Maintenance.Api.Data.Entities.TicketEntity", "Ticket")
+                        .WithMany("StatusHistory")
+                        .HasForeignKey("TicketId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Ticket");
+                });
+
+            modelBuilder.Entity("Maintenance.Api.Data.Entities.TicketEntity", b =>
+                {
+                    b.Navigation("StatusHistory");
                 });
 #pragma warning restore 612, 618
         }
