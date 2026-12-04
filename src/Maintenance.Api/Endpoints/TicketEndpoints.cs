@@ -26,6 +26,13 @@ public static class TicketEndpoints
             .Produces<Ticket>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/{id:int}/history", GetTicketHistory)
+            .WithName("GetTicketHistory")
+            .WithSummary("查询工单状态历史")
+            .WithDescription("返回工单的状态变更记录；工单不存在时返回 404 ProblemDetails。")
+            .Produces<IReadOnlyList<TicketStatusHistoryItem>>()
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("", CreateTicket)
             .WithName("CreateTicket")
             .WithSummary("创建工单")
@@ -47,7 +54,7 @@ public static class TicketEndpoints
         group.MapPost("/{id:int}/close", CloseTicket)
             .WithName("CloseTicket")
             .WithSummary("关闭工单")
-            .WithDescription("将工单状态置为 Closed；不存在返回 404，重复关闭返回 409。")
+            .WithDescription("将工单状态置为 Closed 并记录状态历史；不存在返回 404，重复关闭返回 409。")
             .Produces<Ticket>()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -55,14 +62,15 @@ public static class TicketEndpoints
         return app;
     }
 
-    private static IResult ListTickets(
+    private static async Task<IResult> ListTickets(
         ITicketService service,
         IOptions<TicketOptions> options,
         HttpContext http,
         string? status,
         string? keyword,
         int? page,
-        int? pageSize)
+        int? pageSize,
+        CancellationToken ct)
     {
         var currentPage = page ?? 1;
         var currentPageSize = pageSize ?? options.Value.DefaultPageSize;
@@ -89,23 +97,45 @@ public static class TicketEndpoints
             return Results.ValidationProblem(errors, extensions: http.ProblemExtensions());
         }
 
-        return Results.Ok(service.Query(status, keyword, currentPage, currentPageSize));
+        var result = await service.QueryAsync(status, keyword, currentPage, currentPageSize, ct);
+        return Results.Ok(result);
     }
 
-    private static IResult GetTicketById(int id, ITicketService service, HttpContext http) =>
-        service.GetById(id) is { } ticket
+    private static async Task<IResult> GetTicketById(
+        int id,
+        ITicketService service,
+        HttpContext http,
+        CancellationToken ct) =>
+        await service.GetByIdAsync(id, ct) is { } ticket
             ? Results.Ok(ticket)
             : TicketNotFound(http, id);
 
-    private static IResult CreateTicket(CreateTicketRequest request, ITicketService service)
+    private static async Task<IResult> GetTicketHistory(
+        int id,
+        ITicketService service,
+        HttpContext http,
+        CancellationToken ct) =>
+        await service.GetHistoryAsync(id, ct) is { } history
+            ? Results.Ok(history)
+            : TicketNotFound(http, id);
+
+    private static async Task<IResult> CreateTicket(
+        CreateTicketRequest request,
+        ITicketService service,
+        CancellationToken ct)
     {
-        var ticket = service.Create(request);
+        var ticket = await service.CreateAsync(request, ct);
         return Results.Created($"/api/tickets/{ticket.Id}", ticket);
     }
 
-    private static IResult UpdateTicket(int id, UpdateTicketRequest request, ITicketService service, HttpContext http)
+    private static async Task<IResult> UpdateTicket(
+        int id,
+        UpdateTicketRequest request,
+        ITicketService service,
+        HttpContext http,
+        CancellationToken ct)
     {
-        var result = service.Update(id, request);
+        var result = await service.UpdateAsync(id, request, ct);
         return result.Status switch
         {
             TicketOperationStatus.NotFound => TicketNotFound(http, id),
@@ -114,9 +144,13 @@ public static class TicketEndpoints
         };
     }
 
-    private static IResult CloseTicket(int id, ITicketService service, HttpContext http)
+    private static async Task<IResult> CloseTicket(
+        int id,
+        ITicketService service,
+        HttpContext http,
+        CancellationToken ct)
     {
-        var result = service.Close(id);
+        var result = await service.CloseAsync(id, ct);
         return result.Status switch
         {
             TicketOperationStatus.NotFound => TicketNotFound(http, id),

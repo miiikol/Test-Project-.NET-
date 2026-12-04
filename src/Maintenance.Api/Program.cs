@@ -23,9 +23,11 @@ builder.Services.AddOptions<TicketOptions>()
         "TicketOptions 配置不合法：MaxPageSize 必须在 1 到 500 之间")
     .ValidateOnStart();
 
-builder.Services.AddSingleton<ITicketService, InMemoryTicketService>();
+builder.Services.AddScoped<ITicketService, EfTicketService>();
 
 var app = builder.Build();
+
+await DbSeeder.InitializeAsync(app.Services);
 
 app.UseProblemDetailsExceptionHandler();
 app.UseMiddleware<TraceIdMiddleware>();
@@ -34,6 +36,7 @@ if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
     app.MapScalarApiReference();
+    app.MapDevEndpoints();
 }
 
 app.UseHttpsRedirection();

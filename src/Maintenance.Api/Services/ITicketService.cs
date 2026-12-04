@@ -4,13 +4,20 @@ namespace Maintenance.Api.Services;
 
 public interface ITicketService
 {
-    PagedResult<Ticket> Query(string? status, string? keyword, int page, int pageSize);
+    Task<PagedResult<Ticket>> QueryAsync(
+        string? status,
+        string? keyword,
+        int page,
+        int pageSize,
+        CancellationToken ct = default);
 
-    Ticket? GetById(int id);
+    Task<Ticket?> GetByIdAsync(int id, CancellationToken ct = default);
 
-    Ticket Create(CreateTicketRequest request);
+    Task<IReadOnlyList<TicketStatusHistoryItem>?> GetHistoryAsync(int id, CancellationToken ct = default);
 
-    TicketOperationResult Update(int id, UpdateTicketRequest request);
+    Task<Ticket> CreateAsync(CreateTicketRequest request, CancellationToken ct = default);
 
-    TicketOperationResult Close(int id);
+    Task<TicketOperationResult> UpdateAsync(int id, UpdateTicketRequest request, CancellationToken ct = default);
+
+    Task<TicketOperationResult> CloseAsync(int id, CancellationToken ct = default);
 }
