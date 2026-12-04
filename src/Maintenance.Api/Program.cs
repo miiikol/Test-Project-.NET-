@@ -1,12 +1,17 @@
+using Maintenance.Api.Data;
 using Maintenance.Api.Endpoints;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Services;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
+
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(builder.Configuration.GetConnectionString("Default")));
 
 builder.Services.AddOptions<TicketOptions>()
     .Bind(builder.Configuration.GetSection(TicketOptions.SectionName))
