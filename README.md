@@ -1,0 +1,124 @@
+# Maintenance.Api — 设备维修工单 API
+
+基于 .NET 10 Minimal API 的设备维修工单服务，包含分层架构、EF Core(SQLite)、JWT 登录与三角色权限、安全加固与压测脚本化验收。
+
+## 技术栈
+
+- .NET 10 / ASP.NET Core Minimal API
+- EF Core 10.0.15 + SQLite（部署时可切换 SQL Server）
+- JWT Bearer 认证 + 基于角色的授权
+- OpenAPI + Scalar
+- PBKDF2-HMACSHA256 密码哈希
+
+## 快速开始
+
+```powershell
+# 1. 还原依赖
+dotnet restore
+
+# 2. 配置 JWT 签名密钥（至少 32 个字符，User Secrets 仅本机生效）
+dotnet user-secrets init --project src/Maintenance.Api
+dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/Maintenance.Api
+
+# 生产/CI 也可使用环境变量
+# $env:Jwt__SigningKey = "<随机长密钥>"
+
+# 3. 启动（默认 Development，自动迁移并写入种子数据）
+dotnet run --project src/Maintenance.Api
+
+# Scalar 文档：http://localhost:5036/scalar/v1
+# OpenAPI JSON：http://localhost:5036/openapi/v1.json
+```
+
+> 密钥优先级：环境变量 `Jwt__SigningKey` > User Secrets > appsettings（appsettings 中留空，禁止提交真实密钥）。
+
+## 开发测试账号（仅 Development 环境由 Seeder 写入）
+
+| 用户名 | 密码 | 角色 |
+| --- | --- | --- |
+| employee | Employee#123 | Employee |
+| engineer | Engineer#123 | Engineer |
+| admin | Admin#123 | Admin |
+
+## 权限矩阵
+
+| 端点 | 匿名 | Employee | Engineer | Admin |
+| --- | --- | --- | --- | --- |
+| POST /api/auth/login | ✅ | ✅ | ✅ | ✅ |
+| GET /api/tickets（含历史） | 401 | ✅ | ✅ | ✅ |
+| POST /api/tickets | 401 | ✅ | ✅ | ✅ |
+| PUT /api/tickets/{id} | 401 | 403 | ✅ | ✅ |
+| POST /api/tickets/{id}/close | 401 | 403 | 403 | ✅ |
+
+认证失败返回 401，权限不足返回 403，均为携带 `traceId` 的 ProblemDetails。
+
+## API 一览
+
+| 方法 | 路径 | 说明 | 授权 |
+| --- | --- | --- | --- |
+| POST | `/api/auth/login` | 用户名密码换取 JWT | 匿名（限流 5 次/分钟/IP） |
+| GET | `/api/tickets` | 分页 + status/keyword 筛选 | 登录用户 |
+| GET | `/api/tickets/{id}` | 工单详情 | 登录用户 |
+| GET | `/api/tickets/{id}/history` | 状态历史 | 登录用户 |
+| POST | `/api/tickets` | 创建工单 | 登录用户 |
+| PUT | `/api/tickets/{id}` | 更新工单 | Engineer / Admin |
+| POST | `/api/tickets/{id}/close` | 关闭工单（写状态历史） | Admin |
+| POST | `/api/dev/seed?count=` | 批量压测数据 | 仅 Development |
+
+## 安全加固
+
+- **密码哈希**：PBKDF2-HMACSHA256，随机 16 字节盐、10 万次迭代、32 字节密钥，固定时间比较。
+- **JWT**：HS256，校验 issuer / audience / 签名 / 有效期（默认 60 分钟，时钟偏移 30 秒）。
+- **角色授权**：策略 `EngineerOrAdmin`、`AdminOnly` 统一在 Program 注册。
+- **登录限流**：按 IP 固定窗口，每分钟 5 次，超限返回 `429 ProblemDetails` + `Retry-After`。
+- **CORS**：`Cors:AllowedOrigins` 白名单，仅允许配置的来源携带任意头/方法。
+- **安全响应头**：`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、`COOP/CORP`，API 响应启用严格 CSP。
+- **隐藏技术栈**：Kestrel `AddServerHeader = false`。
+- **生产 HSTS**：非 Development 环境启用 `UseHsts()`，并保留 HTTPS 重定向。
+- **统一错误**：ProblemDetails（400/401/403/404/409/429/500）+ `X-Trace-Id` + 结构化日志。
+- **密钥管理**：签名密钥不进入仓库，使用 User Secrets 或 `Jwt__SigningKey`。
+
+## 数据库与迁移
+
+```powershell
+dotnet ef migrations add <名称> --project src/Maintenance.Api --output-dir Data/Migrations
+dotnet ef database update --project src/Maintenance.Api
+dotnet ef migrations bundle --project src/Maintenance.Api --output efbundle.exe
+```
+
+`maintenance.db`、`efbundle*` 已在 `.gitignore` 中忽略。
+
+## 验收清单（14 项）
+
+| # | 场景 | 期望 |
+| --- | --- | --- |
+| 1 | employee 登录 | 200 + accessToken |
+| 2 | engineer 登录 | 200 + accessToken |
+| 3 | admin 登录 | 200 + accessToken |
+| 4 | 错误密码登录 | 401 |
+| 5 | 匿名 GET /api/tickets | 401 |
+| 6 | employee GET /api/tickets | 200 |
+| 7 | 匿名 GET /api/tickets/3/history | 401 |
+| 8 | employee GET /api/tickets/3/history | 200 |
+| 9 | 匿名 POST /api/tickets | 401 |
+| 10 | employee POST /api/tickets | 201 |
+| 11 | employee PUT /api/tickets/1 | 403 |
+| 12 | engineer PUT /api/tickets/1 | 200 |
+| 13 | engineer POST /api/tickets/2/close | 403 |
+| 14 | admin POST /api/tickets/2/close | 200 |
+
+附加检查：同一 IP 每分钟第 6 次登录返回 429；响应包含安全头且无 `Server` 头；CORS 预检仅对白名单来源返回 `Access-Control-Allow-Origin`。
+
+`.http` 文件已内置上述请求，登录后把 token 粘贴到文件顶部变量即可逐条执行。
+
+## 项目结构
+
+```
+src/Maintenance.Api/
+  Data/            AppDbContext、实体、迁移、种子
+  Endpoints/       认证 / 工单 / 压测接口
+  Infrastructure/  错误处理、TraceId、安全响应头、选项、校验过滤器
+  Models/          API 契约与领域模型
+  Security/        JWT、PBKDF2、角色与策略常量
+  Services/        工单与认证服务
+```

@@ -1,69 +1,112 @@
 @Maintenance.Api_HostAddress = http://localhost:5036
+# 先执行下面的登录请求，把返回的 accessToken 粘贴到对应变量
+@employeeToken = PASTE_EMPLOYEE_TOKEN
+@engineerToken = PASTE_ENGINEER_TOKEN
+@adminToken = PASTE_ADMIN_TOKEN
 
-### 1. 分页查询（默认 page=1、pageSize=10）
+### 1. 登录 employee（期望 200）
+POST {{Maintenance.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "employee", "password": "Employee#123" }
+
+### 2. 登录 engineer（期望 200）
+POST {{Maintenance.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "engineer", "password": "Engineer#123" }
+
+### 3. 登录 admin（期望 200）
+POST {{Maintenance.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "admin", "password": "Admin#123" }
+
+### 4. 错误密码（期望 401 ProblemDetails）
+POST {{Maintenance.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
+
+{ "username": "employee", "password": "Wrong#123" }
+
+### 5. 匿名访问工单列表（期望 401）
 GET {{Maintenance.Api_HostAddress}}/api/tickets
 Accept: application/json
 
-### 2. 按状态与关键字筛选
+### 6. employee 分页查询（期望 200）
+GET {{Maintenance.Api_HostAddress}}/api/tickets
+Accept: application/json
+Authorization: Bearer {{employeeToken}}
+
+### 7. 按状态与关键字筛选（期望 200）
 GET {{Maintenance.Api_HostAddress}}/api/tickets?status=Open&keyword=空压&page=1&pageSize=5
 Accept: application/json
+Authorization: Bearer {{employeeToken}}
 
-### 3. 分页越界（期望 400 ValidationProblemDetails）
+### 8. 分页越界（期望 400 ValidationProblemDetails）
 GET {{Maintenance.Api_HostAddress}}/api/tickets?page=0
 Accept: application/json
+Authorization: Bearer {{employeeToken}}
 
-### 4. 查询不存在的工单（期望 404 ProblemDetails）
+### 9. 查询不存在的工单（期望 404 ProblemDetails）
 GET {{Maintenance.Api_HostAddress}}/api/tickets/999
 Accept: application/json
+Authorization: Bearer {{employeeToken}}
 
-### 5. 创建工单（期望 201 + Location）
-POST {{Maintenance.Api_HostAddress}}/api/tickets
-Content-Type: application/json
-
-{
-  "title": "冷却水泵渗漏",
-  "device": "EQ-020"
-}
-
-### 6. 创建工单字段校验失败（期望 400，字段级错误）
-POST {{Maintenance.Api_HostAddress}}/api/tickets
-Content-Type: application/json
-
-{
-  "title": "",
-  "device": ""
-}
-
-### 7. 更新工单（期望 200）
-PUT {{Maintenance.Api_HostAddress}}/api/tickets/1
-Content-Type: application/json
-
-{
-  "title": "空压机异响（已复查）",
-  "device": "EQ-001"
-}
-
-### 8. 更新已关闭工单（期望 409）
-PUT {{Maintenance.Api_HostAddress}}/api/tickets/3
-Content-Type: application/json
-
-{
-  "title": "叉车电池告警",
-  "device": "EQ-012"
-}
-
-### 9. 关闭工单（期望 200）
-POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
-Accept: application/json
-
-### 10. 重复关闭（期望 409）
-POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
-Accept: application/json
-
-### 11. 查询工单状态历史（期望 200）
+### 10. 查询工单状态历史（期望 200）
 GET {{Maintenance.Api_HostAddress}}/api/tickets/3/history
 Accept: application/json
+Authorization: Bearer {{employeeToken}}
 
-### 12. 批量生成压测数据（仅 Development，默认 10000 条）
+### 11. employee 创建工单（期望 201 + Location）
+POST {{Maintenance.Api_HostAddress}}/api/tickets
+Content-Type: application/json
+Authorization: Bearer {{employeeToken}}
+
+{ "title": "冷却水泵渗漏", "device": "EQ-020" }
+
+### 12. 创建工单字段校验失败（期望 400，字段级错误）
+POST {{Maintenance.Api_HostAddress}}/api/tickets
+Content-Type: application/json
+Authorization: Bearer {{employeeToken}}
+
+{ "title": "", "device": "" }
+
+### 13. employee 更新工单（期望 403）
+PUT {{Maintenance.Api_HostAddress}}/api/tickets/1
+Content-Type: application/json
+Authorization: Bearer {{employeeToken}}
+
+{ "title": "employee 无权修改", "device": "EQ-001" }
+
+### 14. engineer 更新工单（期望 200）
+PUT {{Maintenance.Api_HostAddress}}/api/tickets/1
+Content-Type: application/json
+Authorization: Bearer {{engineerToken}}
+
+{ "title": "空压机异响（已复查）", "device": "EQ-001" }
+
+### 15. 更新已关闭工单（期望 409）
+PUT {{Maintenance.Api_HostAddress}}/api/tickets/3
+Content-Type: application/json
+Authorization: Bearer {{engineerToken}}
+
+{ "title": "叉车电池告警", "device": "EQ-012" }
+
+### 16. engineer 关闭工单（期望 403）
+POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
+Accept: application/json
+Authorization: Bearer {{engineerToken}}
+
+### 17. admin 关闭工单（期望 200）
+POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
+Accept: application/json
+Authorization: Bearer {{adminToken}}
+
+### 18. 重复关闭（期望 409）
+POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
+Accept: application/json
+Authorization: Bearer {{adminToken}}
+
+### 19. 批量生成压测数据（仅 Development，默认 10000 条）
 POST {{Maintenance.Api_HostAddress}}/api/dev/seed?count=10000
 Accept: application/json
