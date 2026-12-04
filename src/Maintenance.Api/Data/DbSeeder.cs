@@ -1,5 +1,6 @@
 using Maintenance.Api.Data.Entities;
 using Maintenance.Api.Models;
+using Maintenance.Api.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace Maintenance.Api.Data;
@@ -8,19 +9,31 @@ public static class DbSeeder
 {
     /// <summary>
     /// 启动时自动应用迁移；空库写入 3 条工单及其状态历史。
+    /// Development 环境额外写入 employee / engineer / admin 三个测试账号。
     /// </summary>
-    public static async Task InitializeAsync(IServiceProvider services, CancellationToken ct = default)
+    public static async Task InitializeAsync(
+        IServiceProvider services,
+        bool seedDevUsers,
+        CancellationToken ct = default)
     {
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
 
         await db.Database.MigrateAsync(ct);
 
-        if (await db.Tickets.AnyAsync(ct))
+        if (!await db.Tickets.AnyAsync(ct))
         {
-            return;
+            await SeedTicketsAsync(db, ct);
         }
 
+        if (seedDevUsers)
+        {
+            await SeedDevUsersAsync(db, scope.ServiceProvider, ct);
+        }
+    }
+
+    private static async Task SeedTicketsAsync(AppDbContext db, CancellationToken ct)
+    {
         var now = DateTime.UtcNow;
 
         var compressor = new TicketEntity
@@ -84,6 +97,42 @@ public static class DbSeeder
         });
 
         db.Tickets.AddRange(compressor, conveyor, forklift);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private static async Task SeedDevUsersAsync(AppDbContext db, IServiceProvider services, CancellationToken ct)
+    {
+        if (await db.Users.AnyAsync(ct))
+        {
+            return;
+        }
+
+        var hasher = services.GetRequiredService<IPasswordHasher>();
+        var now = DateTime.UtcNow;
+
+        db.Users.AddRange(
+            new UserEntity
+            {
+                Username = "employee",
+                PasswordHash = hasher.Hash("Employee#123"),
+                Role = Roles.Employee,
+                CreatedAt = now,
+            },
+            new UserEntity
+            {
+                Username = "engineer",
+                PasswordHash = hasher.Hash("Engineer#123"),
+                Role = Roles.Engineer,
+                CreatedAt = now,
+            },
+            new UserEntity
+            {
+                Username = "admin",
+                PasswordHash = hasher.Hash("Admin#123"),
+                Role = Roles.Admin,
+                CreatedAt = now,
+            });
+
         await db.SaveChangesAsync(ct);
     }
 }

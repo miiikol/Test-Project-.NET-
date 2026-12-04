@@ -2,6 +2,7 @@ using Maintenance.Api.Data;
 using Maintenance.Api.Endpoints;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Services;
+using Maintenance.Api.Security;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
@@ -24,10 +25,11 @@ builder.Services.AddOptions<TicketOptions>()
     .ValidateOnStart();
 
 builder.Services.AddScoped<ITicketService, EfTicketService>();
+builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 
 var app = builder.Build();
 
-await DbSeeder.InitializeAsync(app.Services);
+await DbSeeder.InitializeAsync(app.Services, app.Environment.IsDevelopment());
 
 app.UseProblemDetailsExceptionHandler();
 app.UseMiddleware<TraceIdMiddleware>();

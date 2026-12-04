@@ -9,6 +9,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     public DbSet<TicketStatusHistoryEntity> TicketStatusHistories => Set<TicketStatusHistoryEntity>();
 
+    public DbSet<UserEntity> Users => Set<UserEntity>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         var ticket = modelBuilder.Entity<TicketEntity>();
@@ -32,5 +34,14 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             .WithMany(t => t.StatusHistory)
             .HasForeignKey(h => h.TicketId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        var user = modelBuilder.Entity<UserEntity>();
+        user.ToTable("Users");
+        user.HasKey(u => u.Id);
+        user.Property(u => u.Username).IsRequired().HasMaxLength(50);
+        user.HasIndex(u => u.Username).IsUnique();
+        user.Property(u => u.PasswordHash).IsRequired().HasMaxLength(200);
+        user.Property(u => u.Role).IsRequired().HasMaxLength(20);
+        user.Property(u => u.CreatedAt).IsRequired();
     }
 }

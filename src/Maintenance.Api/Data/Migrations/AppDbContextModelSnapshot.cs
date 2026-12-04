@@ -77,6 +77,38 @@ namespace Maintenance.Api.Data.Migrations
                     b.ToTable("TicketStatusHistories", (string)null);
                 });
 
+            modelBuilder.Entity("Maintenance.Api.Data.Entities.UserEntity", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Username")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Username")
+                        .IsUnique();
+
+                    b.ToTable("Users", (string)null);
+                });
+
             modelBuilder.Entity("Maintenance.Api.Data.Entities.TicketStatusHistoryEntity", b =>
                 {
                     b.HasOne("Maintenance.Api.Data.Entities.TicketEntity", "Ticket")
