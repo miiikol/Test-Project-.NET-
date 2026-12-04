@@ -20,17 +20,30 @@ public sealed class InMemoryTicketService : ITicketService
         _nextId = 4;
     }
 
-    public IReadOnlyList<Ticket> Query(string? status)
+    public PagedResult<Ticket> Query(string? status, string? keyword, int page, int pageSize)
     {
         lock (_gate)
         {
-            if (string.IsNullOrWhiteSpace(status))
+            IEnumerable<Ticket> query = _tickets;
+
+            if (!string.IsNullOrWhiteSpace(status))
             {
-                return _tickets.ToList();
+                var normalized = TicketStatuses.Normalize(status);
+                query = query.Where(t => t.Status == normalized);
             }
 
-            var normalized = TicketStatuses.Normalize(status);
-            return _tickets.Where(t => t.Status == normalized).ToList();
+            if (!string.IsNullOrWhiteSpace(keyword))
+            {
+                var trimmed = keyword.Trim();
+                query = query.Where(t =>
+                    t.Title.Contains(trimmed, StringComparison.OrdinalIgnoreCase) ||
+                    t.Device.Contains(trimmed, StringComparison.OrdinalIgnoreCase));
+            }
+
+            var ordered = query.OrderByDescending(t => t.CreatedAt).ToList();
+            var items = ordered.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+            return new PagedResult<Ticket>(items, ordered.Count, page, pageSize);
         }
     }
 
@@ -55,6 +68,55 @@ public sealed class InMemoryTicketService : ITicketService
 
             _tickets.Add(ticket);
             return ticket;
+        }
+    }
+
+    public TicketOperationResult Update(int id, UpdateTicketRequest request)
+    {
+        lock (_gate)
+        {
+            var index = _tickets.FindIndex(t => t.Id == id);
+            if (index < 0)
+            {
+                return TicketOperationResult.NotFound($"工单 {id} 不存在");
+            }
+
+            var current = _tickets[index];
+            if (current.Status == TicketStatuses.Closed)
+            {
+                return TicketOperationResult.Conflict($"工单 {id} 已关闭，不能修改");
+            }
+
+            var updated = current with
+            {
+                Title = request.Title.Trim(),
+                Device = request.Device.Trim(),
+            };
+
+            _tickets[index] = updated;
+            return TicketOperationResult.Success(updated);
+        }
+    }
+
+    public TicketOperationResult Close(int id)
+    {
+        lock (_gate)
+        {
+            var index = _tickets.FindIndex(t => t.Id == id);
+            if (index < 0)
+            {
+                return TicketOperationResult.NotFound($"工单 {id} 不存在");
+            }
+
+            var current = _tickets[index];
+            if (current.Status == TicketStatuses.Closed)
+            {
+                return TicketOperationResult.Conflict($"工单 {id} 已关闭，请勿重复关闭");
+            }
+
+            var closed = current with { Status = TicketStatuses.Closed };
+            _tickets[index] = closed;
+            return TicketOperationResult.Success(closed);
         }
     }
 }
