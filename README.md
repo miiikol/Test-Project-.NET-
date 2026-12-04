@@ -50,7 +50,7 @@ dotnet run --project src/Maintenance.Api
 | PUT /api/tickets/{id} | 401 | 403 | ✅ | ✅ |
 | POST /api/tickets/{id}/close | 401 | 403 | 403 | ✅ |
 
-认证失败返回 401，权限不足返回 403，均为携带 `traceId` 的 ProblemDetails。
+认证失败返回 401（带 `WWW-Authenticate: Bearer`），权限不足返回 403，均为 `application/problem+json` 的 ProblemDetails，并携带 `traceId`。
 
 ## API 一览
 
@@ -63,7 +63,7 @@ dotnet run --project src/Maintenance.Api
 | POST | `/api/tickets` | 创建工单 | 登录用户 |
 | PUT | `/api/tickets/{id}` | 更新工单 | Engineer / Admin |
 | POST | `/api/tickets/{id}/close` | 关闭工单（写状态历史） | Admin |
-| POST | `/api/dev/seed?count=` | 批量压测数据 | 仅 Development |
+| POST | `/api/dev/seed?count=` | 批量压测数据 | 仅 Development，需 Admin |
 
 ## 安全加固
 
@@ -75,7 +75,7 @@ dotnet run --project src/Maintenance.Api
 - **安全响应头**：`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、`COOP/CORP`，API 响应启用严格 CSP。
 - **隐藏技术栈**：Kestrel `AddServerHeader = false`。
 - **生产 HSTS**：非 Development 环境启用 `UseHsts()`，并保留 HTTPS 重定向。
-- **统一错误**：ProblemDetails（400/401/403/404/409/429/500）+ `X-Trace-Id` + 结构化日志。
+- **统一错误**：ProblemDetails（400/401/403/404/409/429/500），媒体类型统一为 `application/problem+json`，并附带 `X-Trace-Id` 与结构化日志。
 - **密钥管理**：签名密钥不进入仓库，使用 User Secrets 或 `Jwt__SigningKey`。
 
 ## 数据库与迁移

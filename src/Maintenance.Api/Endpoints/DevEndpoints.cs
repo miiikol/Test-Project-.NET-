@@ -2,6 +2,7 @@ using Maintenance.Api.Data;
 using Maintenance.Api.Data.Entities;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Models;
+using Maintenance.Api.Security;
 
 namespace Maintenance.Api.Endpoints;
 
@@ -15,7 +16,8 @@ public static class DevEndpoints
     public static IEndpointRouteBuilder MapDevEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/dev")
-            .WithTags("Dev");
+            .WithTags("Dev")
+            .RequireAuthorization(Policies.AdminOnly);
 
         group.MapPost("/seed", SeedAsync)
             .WithName("DevSeed")

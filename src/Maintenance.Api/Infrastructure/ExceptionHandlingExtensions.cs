@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Diagnostics;
-using Microsoft.AspNetCore.Mvc;
 
 namespace Maintenance.Api.Infrastructure;
 
@@ -24,16 +23,13 @@ public static class ExceptionHandlingExtensions
                 context.Request.Path.Value,
                 traceId);
 
-            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
-            context.Response.ContentType = "application/problem+json";
-
-            await context.Response.WriteAsJsonAsync(new ProblemDetails
-            {
-                Status = StatusCodes.Status500InternalServerError,
-                Title = "服务器内部错误",
-                Detail = "请求处理失败，请稍后重试。",
-                Instance = context.Request.Path,
-                Extensions = { ["traceId"] = traceId },
-            });
+            // 使用 Results.Problem 以保证 Content-Type 为 application/problem+json。
+            await Results.Problem(
+                statusCode: StatusCodes.Status500InternalServerError,
+                title: "服务器内部错误",
+                detail: "请求处理失败，请稍后重试。",
+                instance: context.Request.Path.Value,
+                extensions: context.ProblemExtensions())
+                .ExecuteAsync(context);
         }));
 }

@@ -6,7 +6,6 @@ using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Security;
 using Maintenance.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -84,30 +83,27 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
         {
             OnChallenge = async context =>
             {
+                // 抑制默认 challenge，但保留 RFC 6750 规定的质询头。
                 context.HandleResponse();
-                context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                context.Response.ContentType = "application/problem+json";
-                await context.Response.WriteAsJsonAsync(new ProblemDetails
-                {
-                    Status = StatusCodes.Status401Unauthorized,
-                    Title = "未认证",
-                    Detail = "请先登录并在 Authorization 头中携带有效的 Bearer Token。",
-                    Instance = context.Request.Path,
-                    Extensions = { ["traceId"] = context.HttpContext.GetTraceId() },
-                });
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+
+                await Results.Problem(
+                    statusCode: StatusCodes.Status401Unauthorized,
+                    title: "未认证",
+                    detail: "请先登录并在 Authorization 头中携带有效的 Bearer Token。",
+                    instance: context.Request.Path.Value,
+                    extensions: context.HttpContext.ProblemExtensions())
+                    .ExecuteAsync(context.HttpContext);
             },
             OnForbidden = async context =>
             {
-                context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                context.Response.ContentType = "application/problem+json";
-                await context.Response.WriteAsJsonAsync(new ProblemDetails
-                {
-                    Status = StatusCodes.Status403Forbidden,
-                    Title = "权限不足",
-                    Detail = "当前账号没有执行该操作的权限。",
-                    Instance = context.Request.Path,
-                    Extensions = { ["traceId"] = context.HttpContext.GetTraceId() },
-                });
+                await Results.Problem(
+                    statusCode: StatusCodes.Status403Forbidden,
+                    title: "权限不足",
+                    detail: "当前账号没有执行该操作的权限。",
+                    instance: context.Request.Path.Value,
+                    extensions: context.HttpContext.ProblemExtensions())
+                    .ExecuteAsync(context.HttpContext);
             },
         };
     });
@@ -132,18 +128,15 @@ builder.Services.AddRateLimiter(options =>
 
     options.OnRejected = async (context, ct) =>
     {
-        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
-        context.HttpContext.Response.ContentType = "application/problem+json";
         context.HttpContext.Response.Headers.RetryAfter = "60";
 
-        await context.HttpContext.Response.WriteAsJsonAsync(new ProblemDetails
-        {
-            Status = StatusCodes.Status429TooManyRequests,
-            Title = "请求过于频繁",
-            Detail = "同一 IP 每分钟最多尝试登录 5 次，请稍后再试。",
-            Instance = context.HttpContext.Request.Path,
-            Extensions = { ["traceId"] = context.HttpContext.GetTraceId() },
-        }, cancellationToken: ct);
+        await Results.Problem(
+            statusCode: StatusCodes.Status429TooManyRequests,
+            title: "请求过于频繁",
+            detail: "同一 IP 每分钟最多尝试登录 5 次，请稍后再试。",
+            instance: context.HttpContext.Request.Path.Value,
+            extensions: context.HttpContext.ProblemExtensions())
+            .ExecuteAsync(context.HttpContext);
     };
 });
 

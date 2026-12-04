@@ -107,6 +107,7 @@ POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
 Accept: application/json
 Authorization: Bearer {{adminToken}}
 
-### 19. 批量生成压测数据（仅 Development，默认 10000 条）
+### 19. 批量生成压测数据（仅 Development + Admin，默认 10000 条）
 POST {{Maintenance.Api_HostAddress}}/api/dev/seed?count=10000
 Accept: application/json
+Authorization: Bearer {{adminToken}}
