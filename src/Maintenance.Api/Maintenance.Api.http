@@ -1,6 +1,61 @@
 @Maintenance.Api_HostAddress = http://localhost:5036
 
-GET {{Maintenance.Api_HostAddress}}/weatherforecast/
+### 1. 分页查询（默认 page=1、pageSize=10）
+GET {{Maintenance.Api_HostAddress}}/api/tickets
 Accept: application/json
 
-###
+### 2. 按状态与关键字筛选
+GET {{Maintenance.Api_HostAddress}}/api/tickets?status=Open&keyword=空压&page=1&pageSize=5
+Accept: application/json
+
+### 3. 分页越界（期望 400 ValidationProblemDetails）
+GET {{Maintenance.Api_HostAddress}}/api/tickets?page=0
+Accept: application/json
+
+### 4. 查询不存在的工单（期望 404 ProblemDetails）
+GET {{Maintenance.Api_HostAddress}}/api/tickets/999
+Accept: application/json
+
+### 5. 创建工单（期望 201 + Location）
+POST {{Maintenance.Api_HostAddress}}/api/tickets
+Content-Type: application/json
+
+{
+  "title": "冷却水泵渗漏",
+  "device": "EQ-020"
+}
+
+### 6. 创建工单字段校验失败（期望 400，字段级错误）
+POST {{Maintenance.Api_HostAddress}}/api/tickets
+Content-Type: application/json
+
+{
+  "title": "",
+  "device": ""
+}
+
+### 7. 更新工单（期望 200）
+PUT {{Maintenance.Api_HostAddress}}/api/tickets/1
+Content-Type: application/json
+
+{
+  "title": "空压机异响（已复查）",
+  "device": "EQ-001"
+}
+
+### 8. 更新已关闭工单（期望 409）
+PUT {{Maintenance.Api_HostAddress}}/api/tickets/3
+Content-Type: application/json
+
+{
+  "title": "叉车电池告警",
+  "device": "EQ-012"
+}
+
+### 9. 关闭工单（期望 200）
+POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
+Accept: application/json
+
+### 10. 重复关闭（期望 409）
+POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
+Accept: application/json

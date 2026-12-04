@@ -28,7 +28,7 @@ public sealed class ValidationFilter<TModel> : IEndpointFilter where TModel : cl
                 .GroupBy(error => error.Member)
                 .ToDictionary(group => group.Key, group => group.Select(error => error.Message).ToArray());
 
-            return Results.ValidationProblem(errors);
+            return Results.ValidationProblem(errors, extensions: context.HttpContext.ProblemExtensions());
         }
 
         return await next(context);

@@ -22,6 +22,9 @@ builder.Services.AddSingleton<ITicketService, InMemoryTicketService>();
 
 var app = builder.Build();
 
+app.UseProblemDetailsExceptionHandler();
+app.UseMiddleware<TraceIdMiddleware>();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
