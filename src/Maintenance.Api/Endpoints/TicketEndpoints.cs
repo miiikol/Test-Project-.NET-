@@ -1,5 +1,6 @@
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Models;
+using Maintenance.Api.Security;
 using Maintenance.Api.Services;
 using Microsoft.Extensions.Options;
 
@@ -10,7 +11,8 @@ public static class TicketEndpoints
     public static IEndpointRouteBuilder MapTicketEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/tickets")
-            .WithTags("Tickets");
+            .WithTags("Tickets")
+            .RequireAuthorization();
 
         group.MapGet("", ListTickets)
             .WithName("ListTickets")
@@ -49,6 +51,7 @@ public static class TicketEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(Policies.EngineerOrAdmin)
             .AddEndpointFilter<ValidationFilter<UpdateTicketRequest>>();
 
         group.MapPost("/{id:int}/close", CloseTicket)
@@ -57,7 +60,8 @@ public static class TicketEndpoints
             .WithDescription("将工单状态置为 Closed 并记录状态历史；不存在返回 404，重复关闭返回 409。")
             .Produces<Ticket>()
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status409Conflict);
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .RequireAuthorization(Policies.AdminOnly);
 
         return app;
     }
