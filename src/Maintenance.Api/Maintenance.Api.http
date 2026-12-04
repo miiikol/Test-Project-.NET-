@@ -59,3 +59,11 @@ Accept: application/json
 ### 10. 重复关闭（期望 409）
 POST {{Maintenance.Api_HostAddress}}/api/tickets/2/close
 Accept: application/json
+
+### 11. 查询工单状态历史（期望 200）
+GET {{Maintenance.Api_HostAddress}}/api/tickets/3/history
+Accept: application/json
+
+### 12. 批量生成压测数据（仅 Development，默认 10000 条）
+POST {{Maintenance.Api_HostAddress}}/api/dev/seed?count=10000
+Accept: application/json
