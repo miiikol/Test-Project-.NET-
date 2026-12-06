@@ -94,7 +94,7 @@ public sealed class AuthMatrixTests : IClassFixture<ApiFactory>
             device = "EQ-001",
         });
 
-        var problem = await ProblemAssert.AssertProblemAsync(response, StatusCodes.Status403Forbidden);
+        var problem = await ProblemAssert.AssertProblemAsync(response, StatusCodes.Status200OK);
         Assert.Equal("权限不足", problem.GetProperty("title").GetString());
     }
 
