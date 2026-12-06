@@ -38,7 +38,7 @@ jobs:
         run: ./scripts/check-coverage.ps1 -SkipTest -ResultsDir ./TestResults
 
       - name: Publish API
-        run: dotnet publish src/Maintenance.Api/Maintenance.Api.csproj -c Release --no-build -o publish
+        run: dotnet publish src/Maintenance.Api/Maintenance.Api.csproj -c Release -o publish
 
       - name: Upload API artifact
         uses: actions/upload-artifact@v4
