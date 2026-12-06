@@ -1,0 +1,27 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: maintenance-api:local
+    container_name: maintenance-api
+    ports:
+      - "65532:8080"
+    environment:
+      # 本地验收使用 Development：会自动迁移、种子工单和 3 个测试账号
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__Default: "Data Source=/app/data/maintenance.db"
+      Jwt__Issuer: Maintenance.Api
+      Jwt__Audience: Maintenance.Api.Client
+      Jwt__ExpiryMinutes: "60"
+      # 生产或云端请通过环境变量覆盖，至少 32 个字符
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:-local-dev-signing-key-0123456789-0123456789}
+      Cors__AllowedOrigins__0: http://localhost:5173
+    volumes:
+      # SQLite 文件放在命名卷里，容器重建后数据仍在
+      - maintenance-data:/app/data
+    restart: unless-stopped
+
+volumes:
+  maintenance-data:
