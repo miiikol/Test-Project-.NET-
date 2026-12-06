@@ -1,4 +1,4 @@
-@Maintenance.Api_HostAddress = http://localhost:5036
+@Maintenance.Api_HostAddress = http://localhost:65532
 # 先执行下面的登录请求，把返回的 accessToken 粘贴到对应变量
 @employeeToken = PASTE_EMPLOYEE_TOKEN
 @engineerToken = PASTE_ENGINEER_TOKEN

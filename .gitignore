@@ -488,3 +488,7 @@ $RECYCLE.BIN/
 
 # EF Core migrations bundle output
 efbundle*
+
+# Test and CI artifacts
+TestResults/
+publish/

@@ -171,3 +171,6 @@ app.MapAuthEndpoints();
 app.MapTicketEndpoints();
 
 app.Run();
+
+// 供 WebApplicationFactory<Program> 使用。
+public partial class Program;

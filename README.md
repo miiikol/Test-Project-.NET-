@@ -26,8 +26,8 @@ dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --proje
 # 3. 启动（默认 Development，自动迁移并写入种子数据）
 dotnet run --project src/Maintenance.Api
 
-# Scalar 文档：http://localhost:5036/scalar/v1
-# OpenAPI JSON：http://localhost:5036/openapi/v1.json
+# Scalar 文档：http://localhost:65532/scalar/v1
+# OpenAPI JSON：http://localhost:65532/openapi/v1.json
 ```
 
 > 密钥优先级：环境变量 `Jwt__SigningKey` > User Secrets > appsettings（appsettings 中留空，禁止提交真实密钥）。
@@ -110,6 +110,23 @@ dotnet ef migrations bundle --project src/Maintenance.Api --output efbundle.exe
 附加检查：同一 IP 每分钟第 6 次登录返回 429；响应包含安全头且无 `Server` 头；CORS 预检仅对白名单来源返回 `Access-Control-Allow-Origin`。
 
 `.http` 文件已内置上述请求，登录后把 token 粘贴到文件顶部变量即可逐条执行。
+
+## 测试与 CI
+
+- 测试项目：`tests/Maintenance.Api.Tests`（xUnit + `WebApplicationFactory`，每个实例使用独立的 SQLite 临时库，测试后自动清理）。
+- 共 25 个测试：PBKDF2 4 个、JWT 2 个、EF 工单服务 5 个、认证/权限矩阵 10 个、安全 4 个。
+
+```powershell
+# 本地跑测试
+dotnet test tests/Maintenance.Api.Tests
+
+# 测试 + 覆盖率门禁（Services + Security ≥ 70%）
+./scripts/check-coverage.ps1
+```
+
+当前覆盖率：Services 86.87%、Security 93.75%，合计 **89.12%**。
+
+CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
 ## 项目结构
 
