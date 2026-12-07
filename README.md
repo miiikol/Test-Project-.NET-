@@ -32,7 +32,33 @@ dotnet run --project src/Maintenance.Api
 
 > 密钥优先级：环境变量 `Jwt__SigningKey` > User Secrets > appsettings（appsettings 中留空，禁止提交真实密钥）。
 
-## 开发测试账号（仅 Development 环境由 Seeder 写入）
+## 运行与健康检查
+
+```powershell
+# Development：自动迁移、种子工单与 3 个测试账号，Scalar / OpenAPI / Dev 端点可用
+dotnet run --project src/Maintenance.Api
+
+# Production：不写入测试账号，需配置 Bootstrap 管理员（或显式 Seed__DemoUsers=true）
+$env:ASPNETCORE_ENVIRONMENT = "Production"
+$env:Bootstrap__AdminUsername = "admin"
+$env:Bootstrap__AdminPassword = "<至少12个字符>"
+dotnet run --project src/Maintenance.Api
+```
+
+| 端点 | 说明 | 成功响应 |
+| --- | --- | --- |
+| `/health` | 存活检查，不依赖数据库 | 200 `Healthy` |
+| `/health/ready` | 就绪检查，数据库可连接 | 200；数据库不可连接时 503 |
+
+关键配置开关：
+
+| 配置键 | 默认 | 说明 |
+| --- | --- | --- |
+| `Seed:DemoUsers` | Development=true，其他=false | 是否写入 employee / engineer / admin 测试账号 |
+| `HttpsRedirection:Enabled` | true | 反向代理已终止 TLS 时可关闭 |
+| `ForwardedHeaders:Enabled` | false | 仅在可信反向代理后开启，避免伪造 `X-Forwarded-For` 绕过限流 |
+
+## 开发测试账号（Development 或显式 `Seed:DemoUsers=true` 时写入）
 
 | 用户名 | 密码 | 角色 |
 | --- | --- | --- |
@@ -74,7 +100,7 @@ dotnet run --project src/Maintenance.Api
 - **CORS**：`Cors:AllowedOrigins` 白名单，仅允许配置的来源携带任意头/方法。
 - **安全响应头**：`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、`COOP/CORP`，API 响应启用严格 CSP。
 - **隐藏技术栈**：Kestrel `AddServerHeader = false`。
-- **生产 HSTS**：非 Development 环境启用 `UseHsts()`，并保留 HTTPS 重定向。
+- **生产 HSTS**：非 Development 环境启用 `UseHsts()`；HTTPS 重定向由 `HttpsRedirection:Enabled` 控制（默认开启，反向代理已终止 TLS 时可关闭）。
 - **统一错误**：ProblemDetails（400/401/403/404/409/429/500），媒体类型统一为 `application/problem+json`，并附带 `X-Trace-Id` 与结构化日志。
 - **密钥管理**：签名密钥不进入仓库，使用 User Secrets 或 `Jwt__SigningKey`。
 
@@ -87,6 +113,22 @@ dotnet ef migrations bundle --project src/Maintenance.Api --output efbundle.exe
 ```
 
 `maintenance.db`、`efbundle*` 已在 `.gitignore` 中忽略。
+
+## 容器运行（Docker Compose）
+
+```bash
+cp .env.example .env    # 填入 JWT_SIGNING_KEY（至少 32 个字符，必填）
+docker compose up -d --build
+
+docker compose ps       # STATUS 应为 Up (healthy)
+curl -f http://localhost:65532/health
+curl -f http://localhost:65532/health/ready
+```
+
+- 镜像以非 root 用户 `app` 运行，内置 `HEALTHCHECK`
+- compose 以 `Production` 启动：`/api/dev/*`、`/scalar/v1` 不可用，HSTS 生效
+- 本地验收通过 `Seed__DemoUsers=true` 仍写入 3 个测试账号；云端必须设为 `false`
+- 从旧版 root 容器升级时，命名卷属主仍是 root，需一次性重建：`docker compose down -v && docker compose up -d --build`
 
 ## 验收清单（14 项）
 
@@ -114,7 +156,7 @@ dotnet ef migrations bundle --project src/Maintenance.Api --output efbundle.exe
 ## 测试与 CI
 
 - 测试项目：`tests/Maintenance.Api.Tests`（xUnit + `WebApplicationFactory`，每个实例使用独立的 SQLite 临时库，测试后自动清理）。
-- 共 25 个测试：PBKDF2 4 个、JWT 2 个、EF 工单服务 5 个、认证/权限矩阵 10 个、安全 4 个。
+- 共 31 个测试：PBKDF2 4 个、JWT 2 个、EF 工单服务 5 个、认证/权限矩阵 10 个、安全 4 个、健康检查 2 个、Production 行为 4 个。
 
 ```powershell
 # 本地跑测试
@@ -126,7 +168,7 @@ dotnet test tests/Maintenance.Api.Tests
 
 当前覆盖率：Services 86.87%、Security 93.75%，合计 **89.12%**。
 
-CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
+CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告。另有独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
 ## 项目结构
 
@@ -139,3 +181,11 @@ src/Maintenance.Api/
   Security/        JWT、PBKDF2、角色与策略常量
   Services/        工单与认证服务
 ```
+
+## 部署
+
+Azure Container Apps + ACR 的完整步骤见 [docs/deploy-azure.md](docs/deploy-azure.md)：云端构建镜像、Production 环境变量与密钥、Bootstrap 管理员、健康探针，以及持久化时切换到 Azure SQL。
+
+## 演示视频
+
+待补充：本地 `docker compose up -d --build` → `docker compose ps` 显示 healthy → 健康检查 → 登录 → 权限矩阵 → 关闭工单 的完整录屏。

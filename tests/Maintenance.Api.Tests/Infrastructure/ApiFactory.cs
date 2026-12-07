@@ -10,7 +10,7 @@ namespace Maintenance.Api.Tests.Infrastructure;
 /// <summary>
 /// 每个实例使用独立的 SQLite 临时库，测试结束后自动删除。
 /// </summary>
-public sealed class ApiFactory : WebApplicationFactory<Program>
+public class ApiFactory : WebApplicationFactory<Program>
 {
     private readonly string _databasePath =
         Path.Combine(Path.GetTempPath(), $"maintenance-tests-{Guid.NewGuid():N}.db");

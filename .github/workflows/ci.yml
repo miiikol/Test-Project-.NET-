@@ -104,6 +104,10 @@ jobs:
           curl -fsS http://localhost:65532/health
           curl -fsS http://localhost:65532/health/ready
 
+          # Production 下 Development 专属端点必须不可见
+          test "$(curl -s -o /dev/null -w '%{http_code}' -X POST 'http://localhost:65532/api/dev/seed?count=1')" = "404"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:65532/scalar/v1)" = "404"
+
       - name: Container logs
         if: failure()
         run: docker compose logs --no-color
