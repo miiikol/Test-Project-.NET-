@@ -44,7 +44,13 @@ public sealed class PasswordHasherTests
 
         Assert.NotEqual(first, second);
 
-        var tampered = first[..^2] + (first[^2] == 'A' ? 'B' : 'A') + first[^1];
+        // 直接翻转密钥字节再重新编码：末尾 base64 字符含填充位，
+        // 改字符可能解码出相同字节，导致误判。
+        var parts = first.Split('$');
+        var key = Convert.FromBase64String(parts[3]);
+        key[0] ^= 0xFF;
+        var tampered = string.Join('$', parts[0], parts[1], parts[2], Convert.ToBase64String(key));
+
         Assert.False(_hasher.Verify("SamePassword#1", tampered));
     }
 }
