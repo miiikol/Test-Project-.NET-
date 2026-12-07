@@ -6,7 +6,8 @@ services:
     image: maintenance-api:local
     container_name: maintenance-api
     ports:
-      - "65532:8080"
+      # 避开 VPN/代理常用的 65532，避免端口冲突
+      - "18080:8080"
     environment:
       # 本地也按 Production 验证真实行为：无 Scalar / OpenAPI / Dev 端点，HSTS 生效
       ASPNETCORE_ENVIRONMENT: Production

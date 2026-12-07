@@ -169,8 +169,8 @@ SQLite 依赖文件锁和 fsync，Azure Files（SMB）上的锁语义不可靠�
 
 | 项目 | 本地（compose） | 云端（Container Apps） |
 | --- | --- | --- |
-| 存活检查 | `curl -f http://localhost:65532/health` 返回 200 `Healthy` | 探针 Liveness 指向 `/health`，Revision 正常 |
-| 就绪检查 | `curl -f http://localhost:65532/health/ready` 返回 200 | 探针 Readiness 指向 `/health/ready` |
+| 存活检查 | `curl -f http://localhost:18080/health` 返回 200 `Healthy` | 探针 Liveness 指向 `/health`，Revision 正常 |
+| 就绪检查 | `curl -f http://localhost:18080/health/ready` 返回 200 | 探针 Readiness 指向 `/health/ready` |
 | 容器状态 | `docker compose ps` 的 STATUS 显示 `healthy` | Revision 状态 `Running`，副本数 >= 1 |
 | 登录 | `POST /api/auth/login` 返回 200 + accessToken | 使用 Bootstrap 管理员账号登录，连续 5 次错误后返回 429 |
 | 未认证 | 访问 `/api/tickets` 返回 401 + `WWW-Authenticate: Bearer` | 同左 |
@@ -186,16 +186,16 @@ SQLite 依赖文件锁和 fsync，Azure Files（SMB）上的锁语义不可靠�
 # 等待健康检查通过
 docker compose ps
 
-curl -i http://localhost:65532/health
-curl -i http://localhost:65532/health/ready
+curl -i http://localhost:18080/health
+curl -i http://localhost:18080/health/ready
 
-curl -i -X POST http://localhost:65532/api/auth/login \
+curl -i -X POST http://localhost:18080/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"employee","password":"Employee#123"}'
 
 # compose 是 Production：下面两个必须 404
-curl -s -o /dev/null -w '%{http_code}\n' -X POST 'http://localhost:65532/api/dev/seed?count=1'
-curl -s -o /dev/null -w '%{http_code}\n' http://localhost:65532/scalar/v1
+curl -s -o /dev/null -w '%{http_code}\n' -X POST 'http://localhost:18080/api/dev/seed?count=1'
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:18080/scalar/v1
 ```
 
 云端确认 `Production` 生效（`/api/dev/seed` 与 Scalar 必须是 404）：
@@ -234,7 +234,7 @@ az group delete -n $RG --yes --no-wait
 
 - **Microsoft Learn 沙箱**：免费、无需信用卡，每次约 2 小时，可完整执行第 3 节命令（资源在沙箱结束时会自动删除）
 - **Azure for Students**：学生邮箱注册，免信用卡，含 $100 额度
-- **Cloudflare Tunnel**：本地 compose 起服务后用 `cloudflared tunnel --url http://localhost:65532` 获得临时公网 HTTPS 地址，适合录屏演示。注意本地 compose 为了验收开启了 `Seed__DemoUsers=true`（固定测试密码），公网暴露前必须关闭并改用 Bootstrap 管理员。
+- **Cloudflare Tunnel**：本地 compose 起服务后用 `cloudflared tunnel --url http://localhost:18080` 获得临时公网 HTTPS 地址，适合录屏演示。注意本地 compose 为了验收开启了 `Seed__DemoUsers=true`（固定测试密码），公网暴露前必须关闭并改用 Bootstrap 管理员。
 
 ## 9. 云端 URL
 

@@ -26,8 +26,8 @@ dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --proje
 # 3. 启动（默认 Development，自动迁移并写入种子数据）
 dotnet run --project src/Maintenance.Api
 
-# Scalar 文档：http://localhost:65532/scalar/v1
-# OpenAPI JSON：http://localhost:65532/openapi/v1.json
+# Scalar 文档：http://localhost:18080/scalar/v1
+# OpenAPI JSON：http://localhost:18080/openapi/v1.json
 ```
 
 > 密钥优先级：环境变量 `Jwt__SigningKey` > User Secrets > appsettings（appsettings 中留空，禁止提交真实密钥）。
@@ -121,8 +121,8 @@ cp .env.example .env    # 填入 JWT_SIGNING_KEY（至少 32 个字符，必填�
 docker compose up -d --build
 
 docker compose ps       # STATUS 应为 Up (healthy)
-curl -f http://localhost:65532/health
-curl -f http://localhost:65532/health/ready
+curl -f http://localhost:18080/health
+curl -f http://localhost:18080/health/ready
 ```
 
 - 镜像以非 root 用户 `app` 运行，内置 `HEALTHCHECK`
