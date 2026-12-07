@@ -18,7 +18,7 @@
 - 原生支持容器、外部 HTTPS 入口、环境变量与密钥
 - 镜像由 ACR 云端构建（`az acr build`），本地不需要 Docker
 
-数据层说明：当前项目使用 SQLite，容器重建后数据会丢失。演示阶段可以接受；需要持久化时挂载 Azure Files，或按第 6 节切换 Azure SQL。
+数据层说明：当前项目使用 SQLite，容器重建后数据会丢失，演示阶段可以接受；需要持久化时按第 6 节切换 Azure SQL，不要把 SQLite 挂到 Azure Files。
 
 ## 3. 一键部署（Container Apps + ACR）
 
@@ -49,12 +49,24 @@ az provider register --namespace Microsoft.OperationalInsights
 # 3.4 创建 Container Apps 环境
 az containerapp env create -n $ENVNAME -g $RG -l $LOCATION
 
-# 3.5 创建容器应用（外部入口，容器端口 8080）
-#     必须使用 Production：Development 会注册无鉴权的 /api/dev/*，
-#     暴露到公网等于把清库和灌数据接口交给所有人。
+# 3.5 先生成密钥，并临时开启 ACR 管理员账号用于首轮拉取镜像
+JWT_KEY=$(openssl rand -base64 48)
+ADMIN_PASSWORD=$(openssl rand -base64 24)
+az acr update -n $ACR --admin-enabled true
+ACR_PASSWORD=$(az acr credential show -n $ACR --query "passwords[0].value" -o tsv)
+
+# 3.6 创建容器应用（外部入口，容器端口 8080）
+#     密钥、注册表凭据必须和 create 一起给：
+#     - 没有 Jwt__SigningKey 时 JwtOptions.ValidateOnStart 会让首个 revision 启动失败
+#     - 没有 ACR 凭据时镜像拉不下来，同样起不来
+#     - 必须 Production：Development 会注册无鉴权的 /api/dev/*
 az containerapp create -n $APP -g $RG \
   --environment $ENVNAME \
   --image $ACR.azurecr.io/maintenance-api:v1 \
+  --registry-server $ACR.azurecr.io \
+  --registry-username $ACR \
+  --registry-password "$ACR_PASSWORD" \
+  --secrets "jwt-signing-key=$JWT_KEY" "bootstrap-admin-password=$ADMIN_PASSWORD" \
   --target-port 8080 \
   --ingress external \
   --min-replicas 0 --max-replicas 1 \
@@ -64,28 +76,25 @@ az containerapp create -n $APP -g $RG \
     "ConnectionStrings__Default=Data Source=/app/data/maintenance.db" \
     Jwt__Issuer=Maintenance.Api \
     Jwt__Audience=Maintenance.Api.Client \
-    Jwt__ExpiryMinutes=60
+    Jwt__ExpiryMinutes=60 \
+    Jwt__SigningKey=secretref:jwt-signing-key \
+    Bootstrap__AdminUsername=admin \
+    Bootstrap__AdminPassword=secretref:bootstrap-admin-password \
+    Seed__DemoUsers=false \
+    ForwardedHeaders__Enabled=true
 
-# 3.6 用系统托管身份拉取 ACR 镜像（无需 admin 密码）
+echo "初始管理员：admin / $ADMIN_PASSWORD （只显示这一次，请立即保存）"
+
+# 3.7 拉取镜像改为系统托管身份，并关闭 ACR 管理员账号
 az containerapp identity assign -n $APP -g $RG --system-assigned
 PRINCIPAL_ID=$(az containerapp identity show -n $APP -g $RG --query principalId -o tsv)
 ACR_ID=$(az acr show -n $ACR -g $RG --query id -o tsv)
 az role assignment create --assignee $PRINCIPAL_ID --scope $ACR_ID --role AcrPull
+
+# 角色授权需要 1~3 分钟传播；若此时拉取仍失败，等待后再重启 revision：
+#   az containerapp revision restart -n $APP -g $RG --revision $(az containerapp revision list -n $APP -g $RG --query "[0].name" -o tsv)
 az containerapp registry set -n $APP -g $RG --server $ACR.azurecr.io --identity system
-
-# 3.7 写入密钥：JWT 签名密钥 + 首个管理员密码
-JWT_KEY=$(openssl rand -base64 48)
-ADMIN_PASSWORD=$(openssl rand -base64 24)
-az containerapp secret set -n $APP -g $RG \
-  --secrets "jwt-signing-key=$JWT_KEY" "bootstrap-admin-password=$ADMIN_PASSWORD"
-
-# Bootstrap__AdminPassword 从密钥读取；用户名不是敏感信息，直接作为普通变量
-az containerapp update -n $APP -g $RG \
-  --set-env-vars Jwt__SigningKey=secretref:jwt-signing-key \
-    Bootstrap__AdminUsername=admin \
-    Bootstrap__AdminPassword=secretref:bootstrap-admin-password
-
-echo "初始管理员：admin / $ADMIN_PASSWORD （只显示这一次，请立即保存）"
+az acr update -n $ACR --admin-enabled false
 
 # 3.8 获取公网地址
 az containerapp show -n $APP -g $RG --query properties.configuration.ingress.fqdn -o tsv
@@ -149,45 +158,27 @@ az containerapp update -n $APP -g $RG --yaml probes.yaml
 - `/health`：进程存活，不依赖数据库；数据库临时不可用时不会触发重启
 - `/health/ready`：数据库可连接才返回 200，否则 503，流量不会进入未就绪副本
 
-## 4. 数据持久化（可选）
+## 4. 数据持久化（不要用 SQLite + Azure Files）
 
-SQLite 文件在容器重建后丢失。需要保留数据时挂载 Azure Files：
+SQLite 依赖文件锁和 fsync，Azure Files（SMB）上的锁语义不可靠，容易出现 `database is locked` 甚至数据损坏；多副本时每个副本还会各写各的本地文件，数据直接分叉。
 
-```bash
-STORAGE=maintenancestore$RANDOM
-SHARE=maintenance-data
-
-az storage account create -n $STORAGE -g $RG -l $LOCATION --sku Standard_LRS
-KEY=$(az storage account keys list -n $STORAGE -g $RG --query "[0].value" -o tsv)
-az storage share create --account-name $STORAGE --account-key "$KEY" --name $SHARE
-
-az containerapp env storage set -n $ENVNAME -g $RG \
-  --name maintenance-files \
-  --storage-type AzureFile \
-  --azure-file-account-name $STORAGE \
-  --azure-file-account-key "$KEY" \
-  --azure-file-share-name $SHARE \
-  --access-mode ReadWrite
-
-az containerapp update -n $APP -g $RG \
-  --set-env-vars "ConnectionStrings__Default=Data Source=/app/data/maintenance.db" \
-  --add-volume name=data,type=azureFile,storage-name=maintenance-files \
-  --add-volume-mount volumeName=data,mountPath=/app/data
-```
+- **演示、可丢数据**：保持容器内 SQLite，限制 `--min-replicas 0 --max-replicas 1`，重建即重置
+- **需要持久化**：按第 6 节切换到 Azure SQL（或 PostgreSQL），**不要**把 SQLite 挂到 Azure Files
 
 ## 5. 验收清单
 
 | 项目 | 本地（compose） | 云端（Container Apps） |
 | --- | --- | --- |
-| 存活检查 | `curl -f http://localhost:65532/health` 返回 200 `Healthy` | 探针 Liveness 指向 `/health`，Revision 正常 |
-| 就绪检查 | `curl -f http://localhost:65532/health/ready` 返回 200 | 探针 Readiness 指向 `/health/ready` |
+| 存活检查 | `curl -f http://localhost:18080/health` 返回 200 `Healthy` | 探针 Liveness 指向 `/health`，Revision 正常 |
+| 就绪检查 | `curl -f http://localhost:18080/health/ready` 返回 200 | 探针 Readiness 指向 `/health/ready` |
 | 容器状态 | `docker compose ps` 的 STATUS 显示 `healthy` | Revision 状态 `Running`，副本数 >= 1 |
 | 登录 | `POST /api/auth/login` 返回 200 + accessToken | 使用 Bootstrap 管理员账号登录，连续 5 次错误后返回 429 |
 | 未认证 | 访问 `/api/tickets` 返回 401 + `WWW-Authenticate: Bearer` | 同左 |
 | 权限矩阵 | employee 创建 201 / 更新 403；engineer 更新 200；admin 关闭 200 | 同左 |
 | 安全头 | `X-Content-Type-Options`、`X-Frame-Options`、CSP、无 `Server` 头 | 同左 |
-| Development 接口 | 本地开发时 `/api/dev/*`、`/scalar/v1` 可用 | **Production 下访问应返回 404** |
-| 数据库 | 命名卷 `maintenance-data` 持久化 | Azure Files 或 Azure SQL |
+| Development 接口 | compose 以 Production 运行，`/api/dev/*`、`/scalar/v1` 返回 404；`dotnet run` 的 Development 下可用 | **Production 下访问应返回 404** |
+| 真实客户端 IP | 直连，按连接 IP 计 | `ForwardedHeaders__Enabled=true`，限流与审计使用 `X-Forwarded-For` 中的真实 IP |
+| 数据库 | 命名卷 `maintenance-data` 持久化（仅演示） | 演示用容器内 SQLite；持久化必须切 Azure SQL |
 
 本地验证命令示例（先 `cp .env.example .env` 并填写 `JWT_SIGNING_KEY`，再 `docker compose up -d --build`）：
 
@@ -195,12 +186,16 @@ az containerapp update -n $APP -g $RG \
 # 等待健康检查通过
 docker compose ps
 
-curl -i http://localhost:65532/health
-curl -i http://localhost:65532/health/ready
+curl -i http://localhost:18080/health
+curl -i http://localhost:18080/health/ready
 
-curl -i -X POST http://localhost:65532/api/auth/login \
+curl -i -X POST http://localhost:18080/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"employee","password":"Employee#123"}'
+
+# compose 是 Production：下面两个必须 404
+curl -s -o /dev/null -w '%{http_code}\n' -X POST 'http://localhost:18080/api/dev/seed?count=1'
+curl -s -o /dev/null -w '%{http_code}\n' http://localhost:18080/scalar/v1
 ```
 
 云端确认 `Production` 生效（`/api/dev/seed` 与 Scalar 必须是 404）：
@@ -239,7 +234,7 @@ az group delete -n $RG --yes --no-wait
 
 - **Microsoft Learn 沙箱**：免费、无需信用卡，每次约 2 小时，可完整执行第 3 节命令（资源在沙箱结束时会自动删除）
 - **Azure for Students**：学生邮箱注册，免信用卡，含 $100 额度
-- **Cloudflare Tunnel**：本地 compose 起服务后用 `cloudflared tunnel --url http://localhost:65532` 获得临时公网 HTTPS 地址，适合录屏演示。注意本地 compose 默认是 `Development`，公网暴露前必须把 `ASPNETCORE_ENVIRONMENT` 改为 `Production` 并配置 Bootstrap 管理员，否则 `/api/dev/*` 会一起暴露。
+- **Cloudflare Tunnel**：本地 compose 起服务后用 `cloudflared tunnel --url http://localhost:18080` 获得临时公网 HTTPS 地址，适合录屏演示。注意本地 compose 为了验收开启了 `Seed__DemoUsers=true`（固定测试密码），公网暴露前必须关闭并改用 Bootstrap 管理员。
 
 ## 9. 云端 URL
 

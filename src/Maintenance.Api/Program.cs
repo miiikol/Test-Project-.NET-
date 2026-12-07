@@ -7,6 +7,7 @@ using Maintenance.Api.Security;
 using Maintenance.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -62,6 +63,20 @@ builder.Services.AddScoped<AuthService>();
 
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
+
+// 仅在明确配置时信任反向代理头（云端入口使用），避免直连时伪造 X-Forwarded-For。
+var forwardedHeadersEnabled = builder.Configuration.GetValue("ForwardedHeaders:Enabled", false);
+if (forwardedHeadersEnabled)
+{
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+
+        // 云平台代理地址不固定；前提是应用只能经由入口层访问。
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Clear();
+    });
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer();
@@ -146,7 +161,17 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
-await DbSeeder.InitializeAsync(app.Services, app.Environment.IsDevelopment());
+// 必须在 HSTS、限流、鉴权之前执行，确保 RemoteIpAddress 与 Scheme 是真实客户端信息。
+if (forwardedHeadersEnabled)
+{
+    app.UseForwardedHeaders();
+}
+
+// 演示账号只在 Development 或显式开启 Seed:DemoUsers 时写入；
+// 生产环境走 Bootstrap 管理员，避免把固定测试密码带到公网。
+var seedDemoUsers = app.Configuration.GetValue("Seed:DemoUsers", app.Environment.IsDevelopment());
+
+await DbSeeder.InitializeAsync(app.Services, seedDemoUsers);
 
 app.UseProblemDetailsExceptionHandler();
 app.UseMiddleware<TraceIdMiddleware>();
@@ -164,7 +189,11 @@ if (app.Environment.IsDevelopment())
     app.MapDevEndpoints();
 }
 
-app.UseHttpsRedirection();
+// 容器/反向代理已终止 TLS 时可关闭，避免无意义的 307 跳转。
+if (app.Configuration.GetValue("HttpsRedirection:Enabled", true))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseCors("Default");
 app.UseRateLimiter();
