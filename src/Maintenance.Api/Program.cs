@@ -6,6 +6,7 @@ using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Security;
 using Maintenance.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -58,6 +59,9 @@ builder.Services.AddScoped<ITicketService, EfTicketService>();
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<AuthService>();
+
+builder.Services.AddHealthChecks()
+    .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer();
@@ -169,6 +173,18 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapTicketEndpoints();
+
+// 存活检查：进程能响应即可，不依赖数据库
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    Predicate = _ => false,
+}).AllowAnonymous();
+
+// 就绪检查：数据库可连接才返回 200，否则 503
+app.MapHealthChecks("/health/ready", new HealthCheckOptions
+{
+    Predicate = check => check.Tags.Contains("ready"),
+}).AllowAnonymous();
 
 app.Run();
 

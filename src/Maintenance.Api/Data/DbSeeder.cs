@@ -30,6 +30,10 @@ public static class DbSeeder
         {
             await SeedDevUsersAsync(db, scope.ServiceProvider, ct);
         }
+        else
+        {
+            await SeedBootstrapAdminAsync(db, scope.ServiceProvider, ct);
+        }
     }
 
     private static async Task SeedTicketsAsync(AppDbContext db, CancellationToken ct)
@@ -134,5 +138,59 @@ public static class DbSeeder
             });
 
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// 生产环境首次启动时，按配置创建一个初始管理员，避免只能用 Development 种子账号。
+    /// 密码通过环境变量或密钥注入，日志中不输出密码。
+    /// </summary>
+    private static async Task SeedBootstrapAdminAsync(
+        AppDbContext db,
+        IServiceProvider services,
+        CancellationToken ct)
+    {
+        var configuration = services.GetRequiredService<IConfiguration>();
+        var logger = services.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("Maintenance.Api.Data.DbSeeder");
+
+        var username = configuration["Bootstrap:AdminUsername"];
+        var password = configuration["Bootstrap:AdminPassword"];
+
+        if (string.IsNullOrWhiteSpace(username) || string.IsNullOrWhiteSpace(password))
+        {
+            if (!await db.Users.AnyAsync(ct))
+            {
+                logger.LogWarning(
+                    "当前没有任何用户，且未配置 Bootstrap:AdminUsername / Bootstrap:AdminPassword，生产环境将无法登录。" +
+                    "请通过环境变量 Bootstrap__AdminUsername 与 Bootstrap__AdminPassword（或容器密钥）提供初始管理员。");
+            }
+
+            return;
+        }
+
+        if (password.Length < 12)
+        {
+            logger.LogError("Bootstrap:AdminPassword 长度不足 12 个字符，已跳过初始管理员创建。");
+            return;
+        }
+
+        if (await db.Users.AnyAsync(u => u.Username == username, ct))
+        {
+            return;
+        }
+
+        var hasher = services.GetRequiredService<IPasswordHasher>();
+        db.Users.Add(new UserEntity
+        {
+            Username = username.Trim(),
+            PasswordHash = hasher.Hash(password),
+            Role = Roles.Admin,
+            CreatedAt = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync(ct);
+
+        logger.LogInformation(
+            "已创建初始管理员账号 {Username}，请登录后立即修改密码并移除 Bootstrap 配置。",
+            username);
     }
 }
