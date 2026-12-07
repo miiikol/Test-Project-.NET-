@@ -182,6 +182,28 @@ src/Maintenance.Api/
   Services/        工单与认证服务
 ```
 
+## Microsoft 365 / Teams 集成（本地优先）
+
+当前环境只有个人 Microsoft 账号，不满足 2026 年 M365 开发者计划（需要资格路径 + 账单账户），因此采用「本地优先」路线，不伪造租户相关结果。
+
+| 项目 | 状态 |
+| --- | --- |
+| Agents Playground 0.2.30 | ✅ 已安装并验证 |
+| Agents Toolkit CLI 1.1.19（`atk`） | ✅ 已安装并验证 |
+| 环境核对表与租户路线 | ✅ [docs/m365-setup.md](docs/m365-setup.md) |
+| Graph 权限设计（delegated / application） | ✅ [docs/graph-permissions.md](docs/graph-permissions.md) |
+| 应用注册 Maintenance-M365、Graph `/users`、`/me/messages`、MSAL、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
+
+不依赖租户的本地 Agent 调试：
+
+```bash
+agentsplayground --help
+# 有本地 Agent 后：
+# agentsplayground -e http://localhost:3978/api/messages -c msteams
+```
+
+> Node 当前为 v24，官方推荐 20/22 LTS；做租户相关的 `atk auth login` 前建议切到 Node 22。
+
 ## 部署
 
 Azure Container Apps + ACR 的完整步骤见 [docs/deploy-azure.md](docs/deploy-azure.md)：云端构建镜像、Production 环境变量与密钥、Bootstrap 管理员、健康探针，以及持久化时切换到 Azure SQL。
