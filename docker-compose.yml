@@ -15,12 +15,21 @@ services:
       Jwt__Issuer: Maintenance.Api
       Jwt__Audience: Maintenance.Api.Client
       Jwt__ExpiryMinutes: "60"
-      # 生产或云端请通过环境变量覆盖，至少 32 个字符
-      Jwt__SigningKey: ${JWT_SIGNING_KEY:-local-dev-signing-key-0123456789-0123456789}
+      # 必须显式提供（至少 32 个字符），不存在任何默认密钥，
+      # 避免忘记设置时退化为公开可伪造的签名密钥。
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY 未设置：请在 .env 中提供至少 32 个字符的随机密钥}
       Cors__AllowedOrigins__0: http://localhost:5173
     volumes:
-      # SQLite 文件放在命名卷里，容器重建后数据仍在
+      # SQLite 文件放在命名卷里，容器重建后数据仍在。
+      # 若从旧版 root 容器升级，旧卷属主仍是 root，需一次性重建：
+      #   docker compose down -v && docker compose up -d --build
       - maintenance-data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
     restart: unless-stopped
 
 volumes:

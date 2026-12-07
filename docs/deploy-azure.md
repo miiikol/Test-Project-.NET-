@@ -50,6 +50,8 @@ az provider register --namespace Microsoft.OperationalInsights
 az containerapp env create -n $ENVNAME -g $RG -l $LOCATION
 
 # 3.5 创建容器应用（外部入口，容器端口 8080）
+#     必须使用 Production：Development 会注册无鉴权的 /api/dev/*，
+#     暴露到公网等于把清库和灌数据接口交给所有人。
 az containerapp create -n $APP -g $RG \
   --environment $ENVNAME \
   --image $ACR.azurecr.io/maintenance-api:v1 \
@@ -57,7 +59,7 @@ az containerapp create -n $APP -g $RG \
   --ingress external \
   --min-replicas 0 --max-replicas 1 \
   --env-vars \
-    ASPNETCORE_ENVIRONMENT=Development \
+    ASPNETCORE_ENVIRONMENT=Production \
     ASPNETCORE_URLS=http://+:8080 \
     "ConnectionStrings__Default=Data Source=/app/data/maintenance.db" \
     Jwt__Issuer=Maintenance.Api \
@@ -71,25 +73,81 @@ ACR_ID=$(az acr show -n $ACR -g $RG --query id -o tsv)
 az role assignment create --assignee $PRINCIPAL_ID --scope $ACR_ID --role AcrPull
 az containerapp registry set -n $APP -g $RG --server $ACR.azurecr.io --identity system
 
-# 3.7 写入 JWT 密钥（至少 32 个字符，不要提交到仓库）
-az containerapp secret set -n $APP -g $RG --secrets "jwt-signing-key=$(openssl rand -base64 48)"
-az containerapp update -n $APP -g $RG --set-env-vars Jwt__SigningKey=secretref:jwt-signing-key
+# 3.7 写入密钥：JWT 签名密钥 + 首个管理员密码
+JWT_KEY=$(openssl rand -base64 48)
+ADMIN_PASSWORD=$(openssl rand -base64 24)
+az containerapp secret set -n $APP -g $RG \
+  --secrets "jwt-signing-key=$JWT_KEY" "bootstrap-admin-password=$ADMIN_PASSWORD"
+
+# Bootstrap__AdminPassword 从密钥读取；用户名不是敏感信息，直接作为普通变量
+az containerapp update -n $APP -g $RG \
+  --set-env-vars Jwt__SigningKey=secretref:jwt-signing-key \
+    Bootstrap__AdminUsername=admin \
+    Bootstrap__AdminPassword=secretref:bootstrap-admin-password
+
+echo "初始管理员：admin / $ADMIN_PASSWORD （只显示这一次，请立即保存）"
 
 # 3.8 获取公网地址
 az containerapp show -n $APP -g $RG --query properties.configuration.ingress.fqdn -o tsv
 ```
 
-最后一条命令输出形如 `maintenance-api.xxxx.eastasia.azurecontainerapps.io`，访问 `https://<fqdn>/scalar/v1` 可打开接口文档。
+最后一条命令输出形如 `maintenance-api.xxxx.eastasia.azurecontainerapps.io`。
 
-### 关于 ASPNETCORE_ENVIRONMENT
+### 生产环境与首个管理员
 
-当前版本只有 `Development` 会执行 `DbSeeder` 的账号种子（employee / engineer / admin）。云端演示建议先用 `Development` 完成验收，再切换 `Production` 并手动创建正式账号：
+`Production` 环境下的行为：
+
+- 不注册 `/api/dev/seed`、`DELETE /api/dev/tickets`，也不暴露 Scalar 接口文档
+- 启用 HSTS
+- 启动时执行迁移和工单示例数据；**不**写入 employee / engineer / admin 测试账号
+- 若 `Users` 表为空，则按 `Bootstrap__AdminUsername` / `Bootstrap__AdminPassword` 创建首个管理员
+  （密码至少 12 个字符；未配置时启动日志会给出警告，此时无人能登录）
+
+登录并确认可用后，立即移除 Bootstrap 配置，避免密码长期留在环境变量里：
 
 ```bash
-az containerapp update -n $APP -g $RG --set-env-vars ASPNETCORE_ENVIRONMENT=Production
+az containerapp secret remove -n $APP -g $RG --secret-names bootstrap-admin-password
+az containerapp update -n $APP -g $RG --remove-env-vars Bootstrap__AdminUsername Bootstrap__AdminPassword
 ```
 
-切换 `Production` 后：启用 HSTS、不暴露 Scalar 与 `/api/dev/*`，同时不会再自动种子测试账号。
+之后用管理员账号通过正常业务流程创建其他账号（或临时改回带 Bootstrap 配置的步骤补建）。
+
+### 健康探针
+
+镜像自带 `HEALTHCHECK`（打 `/health`），但 Container Apps 不读取镜像的 HEALTHCHECK，
+需要在应用侧配置 HTTP 探针。默认的 TCP 探针只能判断端口通，建议改成：
+
+```yaml
+# probes.yaml —— image 必须与当前 revision 使用的镜像一致
+properties:
+  template:
+    containers:
+      - name: maintenance-api
+        image: <ACR名>.azurecr.io/maintenance-api:v1
+        probes:
+          - type: Startup
+            httpGet: { path: /health, port: 8080 }
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            failureThreshold: 30
+          - type: Liveness
+            httpGet: { path: /health, port: 8080 }
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          - type: Readiness
+            httpGet: { path: /health/ready, port: 8080 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+```
+
+```bash
+az containerapp update -n $APP -g $RG --yaml probes.yaml
+```
+
+- `/health`：进程存活，不依赖数据库；数据库临时不可用时不会触发重启
+- `/health/ready`：数据库可连接才返回 200，否则 503，流量不会进入未就绪副本
 
 ## 4. 数据持久化（可选）
 
@@ -121,19 +179,35 @@ az containerapp update -n $APP -g $RG \
 
 | 项目 | 本地（compose） | 云端（Container Apps） |
 | --- | --- | --- |
-| 健康与启动 | `docker compose up -d` 后日志出现迁移与种子完成 | Revision 状态 `Running`，副本数 >= 1 |
-| 登录 | `POST /api/auth/login` 返回 200 + accessToken | 同左，注意连续 5 次错误后应返回 429 |
+| 存活检查 | `curl -f http://localhost:65532/health` 返回 200 `Healthy` | 探针 Liveness 指向 `/health`，Revision 正常 |
+| 就绪检查 | `curl -f http://localhost:65532/health/ready` 返回 200 | 探针 Readiness 指向 `/health/ready` |
+| 容器状态 | `docker compose ps` 的 STATUS 显示 `healthy` | Revision 状态 `Running`，副本数 >= 1 |
+| 登录 | `POST /api/auth/login` 返回 200 + accessToken | 使用 Bootstrap 管理员账号登录，连续 5 次错误后返回 429 |
 | 未认证 | 访问 `/api/tickets` 返回 401 + `WWW-Authenticate: Bearer` | 同左 |
 | 权限矩阵 | employee 创建 201 / 更新 403；engineer 更新 200；admin 关闭 200 | 同左 |
 | 安全头 | `X-Content-Type-Options`、`X-Frame-Options`、CSP、无 `Server` 头 | 同左 |
+| Development 接口 | 本地开发时 `/api/dev/*`、`/scalar/v1` 可用 | **Production 下访问应返回 404** |
 | 数据库 | 命名卷 `maintenance-data` 持久化 | Azure Files 或 Azure SQL |
 
-本地验证命令示例：
+本地验证命令示例（先 `cp .env.example .env` 并填写 `JWT_SIGNING_KEY`，再 `docker compose up -d --build`）：
 
 ```bash
+# 等待健康检查通过
+docker compose ps
+
+curl -i http://localhost:65532/health
+curl -i http://localhost:65532/health/ready
+
 curl -i -X POST http://localhost:65532/api/auth/login \
   -H "Content-Type: application/json" \
   -d '{"username":"employee","password":"Employee#123"}'
+```
+
+云端确认 `Production` 生效（`/api/dev/seed` 与 Scalar 必须是 404）：
+
+```bash
+curl -i -X POST https://<fqdn>/api/dev/seed?count=1
+curl -i https://<fqdn>/scalar/v1
 ```
 
 ## 6. 切换 Azure SQL（后续）
@@ -165,11 +239,12 @@ az group delete -n $RG --yes --no-wait
 
 - **Microsoft Learn 沙箱**：免费、无需信用卡，每次约 2 小时，可完整执行第 3 节命令（资源在沙箱结束时会自动删除）
 - **Azure for Students**：学生邮箱注册，免信用卡，含 $100 额度
-- **Cloudflare Tunnel**：本地 compose 起服务后用 `cloudflared tunnel --url http://localhost:65532` 获得临时公网 HTTPS 地址，适合录屏演示
+- **Cloudflare Tunnel**：本地 compose 起服务后用 `cloudflared tunnel --url http://localhost:65532` 获得临时公网 HTTPS 地址，适合录屏演示。注意本地 compose 默认是 `Development`，公网暴露前必须把 `ASPNETCORE_ENVIRONMENT` 改为 `Production` 并配置 Bootstrap 管理员，否则 `/api/dev/*` 会一起暴露。
 
 ## 9. 云端 URL
 
 部署完成后把实际地址填写到这里：
 
 - 接口地址：`https://<fqdn>`（待补）
-- 接口文档：`https://<fqdn>/scalar/v1`（Development 环境，待补）
+- 健康检查：`https://<fqdn>/health`（待补）
+- 接口文档：Production 下不暴露 Scalar；需要时在本地 `ASPNETCORE_ENVIRONMENT=Development` 查看

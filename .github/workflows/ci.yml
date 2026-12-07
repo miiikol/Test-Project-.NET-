@@ -60,3 +60,54 @@ jobs:
           name: coverage
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: error
+
+  docker:
+    name: Docker Build / Health Smoke
+    runs-on: ubuntu-latest
+    env:
+      # compose 要求显式提供，CI 用一次性随机值即可
+      JWT_SIGNING_KEY: ci-smoke-signing-key-0123456789-0123456789
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate compose file
+        run: docker compose config --quiet
+
+      - name: Build image
+        run: docker compose build
+
+      - name: Verify non-root runtime user
+        run: |
+          uid=$(docker run --rm --entrypoint id maintenance-api:local -u)
+          echo "container uid: $uid"
+          test "$uid" != "0"
+
+      - name: Start container and wait for healthy
+        run: |
+          docker compose up -d --no-build
+          for i in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' maintenance-api)
+            echo "health: $status"
+            if [ "$status" = "healthy" ]; then
+              break
+            fi
+            if [ "$status" = "unhealthy" ]; then
+              docker compose logs --no-color
+              exit 1
+            fi
+            sleep 2
+          done
+
+          test "$(docker inspect --format '{{.State.Health.Status}}' maintenance-api)" = "healthy"
+          curl -fsS http://localhost:65532/health
+          curl -fsS http://localhost:65532/health/ready
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Stop container
+        if: always()
+        run: docker compose down -v

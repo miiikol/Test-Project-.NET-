@@ -20,8 +20,25 @@ ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_NOLOGO=true \
     DOTNET_CLI_TELEMETRY_OPTOUT=true
 
-RUN mkdir -p /app/data
+# 健康检查需要 curl；安装后清理 apt 索引与缓存，避免镜像膨胀
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 COPY --from=build /app/publish .
 
+# 数据目录交给内置非 root 用户 app（UID 1654）；
+# 命名卷首次挂载时会继承该目录属主，避免 SQLite 写入权限问题。
+RUN mkdir -p /app/data \
+    && chown -R app:app /app/data
+
+# 最小权限：不再以 root 运行
+USER app
+
 EXPOSE 8080
+
+# 存活探针：进程能响应 /health 即视为健康
+HEALTHCHECK --interval=15s --timeout=3s --start-period=20s --retries=3 \
+    CMD curl -fsS http://localhost:8080/health || exit 1
+
 ENTRYPOINT ["dotnet", "Maintenance.Api.dll"]
