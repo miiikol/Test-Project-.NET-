@@ -155,12 +155,14 @@ curl -f http://localhost:18080/health/ready
 
 ## 测试与 CI
 
-- 测试项目：`tests/Maintenance.Api.Tests`（xUnit + `WebApplicationFactory`，每个实例使用独立的 SQLite 临时库，测试后自动清理）。
-- 共 31 个测试：PBKDF2 4 个、JWT 2 个、EF 工单服务 5 个、认证/权限矩阵 10 个、安全 4 个、健康检查 2 个、Production 行为 4 个。
+- 测试项目：
+  - `tests/Maintenance.Api.Tests`：31 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4）。
+  - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
 
 ```powershell
 # 本地跑测试
 dotnet test tests/Maintenance.Api.Tests
+dotnet test tests/GraphDemo.Tests
 
 # 测试 + 覆盖率门禁（Services + Security ≥ 70%）
 ./scripts/check-coverage.ps1
@@ -180,6 +182,7 @@ src/Maintenance.Api/
   Models/          API 契约与领域模型
   Security/        JWT、PBKDF2、角色与策略常量
   Services/        工单与认证服务
+src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
 ```
 
 ## Microsoft 365 / Teams 集成（本地优先）
@@ -188,21 +191,38 @@ src/Maintenance.Api/
 
 | 项目 | 状态 |
 | --- | --- |
+| Teams CLI 3.1.0（`@microsoft/teams.cli`，命令 `teams`） | ✅ 已安装并验证 |
 | Agents Playground 0.2.30 | ✅ 已安装并验证 |
-| Agents Toolkit CLI 1.1.19（`atk`） | ✅ 已安装并验证 |
+| GraphDemo（认证 + Graph 连通性冒烟） | ✅ 已实现，12 个 mock 测试通过 |
 | 环境核对表与租户路线 | ✅ [docs/m365-setup.md](docs/m365-setup.md) |
 | Graph 权限设计（delegated / application） | ✅ [docs/graph-permissions.md](docs/graph-permissions.md) |
-| 应用注册 Maintenance-M365、Graph `/users`、`/me/messages`、MSAL、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
+| `teams login`、应用注册、Graph 租户调用、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
 
-不依赖租户的本地 Agent 调试：
+Teams CLI 与本地 Playground：
 
 ```bash
+teams --version        # 3.1.0；engines 要求 Node.js >= 22.12，本项目使用 Node 24.11.0
+teams login            # 需要 M365 租户，当前先跳过
 agentsplayground --help
-# 有本地 Agent 后：
-# agentsplayground -e http://localhost:3978/api/messages -c msteams
 ```
 
-> Node 当前为 v24，官方推荐 20/22 LTS；做租户相关的 `atk auth login` 前建议切到 Node 22。
+GraphDemo 最小验证载体（无租户时跑 mock 测试）：
+
+```powershell
+dotnet test tests/GraphDemo.Tests
+
+# 有租户后：
+$env:GraphDemo__TenantId = "<tenant-id>"
+$env:GraphDemo__ClientId = "<client-id>"
+dotnet run --project src/GraphDemo -- --mode delegated --device-code
+
+$env:GraphDemo__ClientSecret = "<client-secret>"
+dotnet run --project src/GraphDemo -- --mode application
+```
+
+- `delegated`：`GET /me`，需要 `User.Read`
+- `application`：`GET /users?$top=5`，需要 `User.Read.All` 与管理员同意
+- 退出码：`0` 成功、`2` 配置缺失、`3` Graph 返回非 2xx
 
 ## 部署
 

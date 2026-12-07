@@ -23,34 +23,34 @@
 | --- | --- | --- |
 | 操作系统 | Windows 10/11 | Windows NT 10.0.26300.0 ✅ |
 | .NET SDK | 10.0.x | 10.0.404 ✅ |
-| Node.js | 官方推荐 20/22 LTS | v24.11.0 ⚠️ 可运行；租户相关 CLI 步骤建议切到 22（本机 nvm 暂无 22） |
+| Node.js | Teams CLI engines 要求 >= 22.12 | v24.11.0 ✅ 无需切换 |
 | npm | 10+ | 11.6.1 ✅ |
 | Agents Playground | `@microsoft/m365agentsplayground` | 0.2.30 ✅ |
-| Agents Toolkit CLI | `@microsoft/m365agentstoolkit-cli`（命令 `atk`，兼容别名 `teamsapp`） | 1.1.19 ✅ |
+| Teams CLI | `@microsoft/teams.cli`（命令 `teams`） | 3.1.0 ✅ |
 | Graph Explorer | 浏览器访问 | 个人账号仅能验证 `/me` 基础资料 ⚠️ |
 | Teams 自定义应用上传 | M365 账号 + 管理员开启开关 | ❌ 待租户 |
 
 ### 2.1 已执行的验证命令
 
 ```powershell
-node -v                 # v24.11.0
-npm -v                  # 11.6.1
+node -v                      # v24.11.0
+npm -v                       # 11.6.1
 agentsplayground --version   # 0.2.30
 agentsplayground --help      # 输出 teamsapptester start 帮助
-atk --version           # 1.1.19
-atk auth --help         # 有 login / list / logout，登录命令为 atk auth login
+teams --version              # 3.1.0
+teams login --help           # 有 login / logout / status / app / project
 ```
 
-### 2.2 `atk doctor` 结果
+### 2.2 Teams CLI 验证
 
 ```text
-(√) Done: Node.js version (v24.11.0) is installed.
-(‼) Warning: Cannot find Azure Functions Core Tools.
-(‼) Warning: Cannot find local Certificate.
-(×) platform_broker_error / ApiContractViolation
+teams --version       # 3.1.0
+teams --help          # login / logout / status / app / project ...
+teams login --help    # --device-code
 ```
 
-`doctor` 会触发登录/原生 broker；当前既没有 M365 租户，Node 24 也不在官方推荐区间，因此出现 `platform_broker_error` 属于预期阻塞，不代表环境损坏。租户相关步骤前建议用 nvm 安装并使用 Node 22。
+`teams login` 需要 M365 工作或学校账号；当前没有租户，未执行登录，只验证了命令与帮助。
+旧的 Agents Toolkit / TeamsFx（`atk`）链路已按计划弃用并卸载。
 
 ## 3. 待租户后：注册 Maintenance-M365 应用
 
@@ -85,7 +85,7 @@ atk auth --help         # 有 login / list / logout，登录命令为 atk auth l
 | Graph Explorer `GET /me/messages` | ⏸ 待租户 | 需要 Exchange 邮箱与 `Mail.Read` |
 | MSAL delegated 流程 | ⏸ 待租户 | 代码骨架见 [graph-permissions.md](graph-permissions.md) |
 | client credentials `/users` | ⏸ 待租户 | 需要应用权限与管理员同意 |
-| `atk auth login` | ⏸ 待租户 | 当前无租户，且 Node 24 下出现 broker 错误 |
+| `teams login` | ⏸ 待租户 | 当前无租户，未执行登录 |
 | Teams 侧载开关 | ⏸ 待租户 | 需管理员在 Teams 管理中心开启自定义应用上传 |
 
 ## 5. 追踪表
@@ -93,7 +93,7 @@ atk auth --help         # 有 login / list / logout，登录命令为 atk auth l
 | 序号 | 任务 | 状态 | 证据 / 备注 |
 | --- | --- | --- | --- |
 | 1 | 核对 M365 开发者计划资格，确定租户路线 | ✅ | 本文第 1 节 |
-| 2 | 装 Teams CLI（Agents Toolkit CLI） | ✅ | `atk --version` = 1.1.19 |
+| 2 | 装 Teams CLI（`@microsoft/teams.cli`） | ✅ | `teams --version` = 3.1.0 |
 | 3 | 装 Agents Playground | ✅ | `agentsplayground --version` = 0.2.30 |
 | 4 | 环境核对表 `docs/m365-setup.md` | ✅ | 本文件 |
 | 5 | 注册 Maintenance-M365 应用 | ⏸ 待租户 | 参数见第 3 节 |
@@ -101,9 +101,11 @@ atk auth --help         # 有 login / list / logout，登录命令为 atk auth l
 | 7 | Graph Explorer 跑 `/me`、`/users`、`/me/messages` | ⏸ 待租户 | 依赖第 6 项 |
 | 8 | 写 MSAL delegated 流程 | ⏸ 待租户 | 流程与代码见 graph-permissions.md |
 | 9 | client credentials 跑 `/users` | ⏸ 待租户 | 依赖第 6 项 |
-| 10 | `atk auth login` + 侧载开关确认 | ⏸ 待租户 | 依赖第 6 项 |
+| 10 | `teams login` + 侧载开关确认 | ⏸ 待租户 | 依赖第 6 项 |
 | 11 | `docs/graph-permissions.md` | ✅ | 已提交 |
 | 12 | README 章节 + PR | ✅ | README「Microsoft 365 / Teams 集成」 |
+| 13 | GraphDemo 最小验证载体 | ✅ | `src/GraphDemo`：delegated / application 冒烟 |
+| 14 | GraphDemo mock 测试 | ✅ | `dotnet test tests/GraphDemo.Tests`：12/12，无需租户 |
 
 ## 6. 安全注意
 
