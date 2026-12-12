@@ -87,6 +87,7 @@ teams login --help    # --device-code
 | client credentials `/users` | ⏸ 待租户 | 需要应用权限与管理员同意 |
 | `teams login` | ⏸ 待租户 | 当前无租户，未执行登录 |
 | Teams 侧载开关 | ⏸ 待租户 | 需管理员在 Teams 管理中心开启自定义应用上传 |
+| 工单真实邮件 / 日历通知 | ⏸ 待租户 | 代码与 mock 测试已完成，见 [graph-integration.md](graph-integration.md) |
 
 ## 5. 追踪表
 
@@ -106,6 +107,12 @@ teams login --help    # --device-code
 | 12 | README 章节 + PR | ✅ | README「Microsoft 365 / Teams 集成」 |
 | 13 | GraphDemo 最小验证载体 | ✅ | `src/GraphDemo`：delegated / application 冒烟 |
 | 14 | GraphDemo mock 测试 | ✅ | `dotnet test tests/GraphDemo.Tests`：12/12，无需租户 |
+| 15 | Graph 服务层（`IGraphNotificationService` / NoOp / `GraphServiceClient` 封装） | ✅ | `src/Maintenance.Api/Graph`，默认 `Graph:Enabled=false` |
+| 16 | 邮件 + 日历实现（`sendMail` / `events`，China Standard Time） | ✅ 代码 | fake handler 断言 URL / 收件人 / 主题 / 时区；真实调用待租户 |
+| 17 | `RetryAfterHandler`（429 / 503，Retry-After / 指数退避） | ✅ | 4 个单元测试，含重试耗尽与非瞬时状态 |
+| 18 | 分页 / `$select` 封装 + webhook validationToken | ✅ | `GraphEventReader` 两页分页测试；webhook 原样回显测试 |
+| 19 | 工单创建钩子 + 通知失败降级 | ✅ | 通知异常时仍返回 201，默认注册 NoOp |
+| 20 | Graph mock 测试总数 | ✅ | `Maintenance.Api.Tests` 42/42 + `GraphDemo.Tests` 12/12 |
 
 ## 6. 安全注意
 

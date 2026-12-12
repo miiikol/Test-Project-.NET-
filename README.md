@@ -156,7 +156,7 @@ curl -f http://localhost:18080/health/ready
 ## 测试与 CI
 
 - 测试项目：
-  - `tests/Maintenance.Api.Tests`：31 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4）。
+  - `tests/Maintenance.Api.Tests`：42 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph mock 11）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
 
 ```powershell
@@ -168,7 +168,7 @@ dotnet test tests/GraphDemo.Tests
 ./scripts/check-coverage.ps1
 ```
 
-当前覆盖率：Services 86.87%、Security 93.75%，合计 **89.12%**。
+当前覆盖率：Services 91.92%、Security 93.75%，合计 **92.52%**。
 
 CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告。另有独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
@@ -177,7 +177,8 @@ CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、tes
 ```
 src/Maintenance.Api/
   Data/            AppDbContext、实体、迁移、种子
-  Endpoints/       认证 / 工单 / 压测接口
+  Endpoints/       认证 / 工单 / 压测 / Graph webhook 接口
+  Graph/           Graph 配置、通知接口、邮件/日历实现、重试与分页封装
   Infrastructure/  错误处理、TraceId、安全响应头、选项、校验过滤器
   Models/          API 契约与领域模型
   Security/        JWT、PBKDF2、角色与策略常量
@@ -194,9 +195,11 @@ src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock �
 | Teams CLI 3.1.0（`@microsoft/teams.cli`，命令 `teams`） | ✅ 已安装并验证 |
 | Agents Playground 0.2.30 | ✅ 已安装并验证 |
 | GraphDemo（认证 + Graph 连通性冒烟） | ✅ 已实现，12 个 mock 测试通过 |
+| Graph 集成代码轨（邮件 / 日历 / 重试 / webhook） | ✅ 已实现，默认关闭，11 个 mock 测试通过 |
 | 环境核对表与租户路线 | ✅ [docs/m365-setup.md](docs/m365-setup.md) |
 | Graph 权限设计（delegated / application） | ✅ [docs/graph-permissions.md](docs/graph-permissions.md) |
-| `teams login`、应用注册、Graph 租户调用、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
+| Graph 集成说明（配置 / 重试 / 验收） | ✅ [docs/graph-integration.md](docs/graph-integration.md) |
+| `teams login`、应用注册、真实邮件/日历、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
 
 Teams CLI 与本地 Playground：
 
@@ -223,6 +226,25 @@ dotnet run --project src/GraphDemo -- --mode application
 - `delegated`：`GET /me`，需要 `User.Read`
 - `application`：`GET /users?$top=5`，需要 `User.Read.All` 与管理员同意
 - 退出码：`0` 成功、`2` 配置缺失、`3` Graph 返回非 2xx
+
+工单 Graph 通知（默认关闭，无租户时走 NoOp）：
+
+```powershell
+# 默认 Graph:Enabled=false：创建工单不会发起任何 Graph 请求
+# 有租户后：
+$env:Graph__Enabled = "true"
+$env:Graph__TenantId = "<tenant-id>"
+$env:Graph__ClientId = "<client-id>"
+$env:Graph__ClientSecret = "<client-secret>"
+$env:Graph__MailSenderUserId = "facility@contoso.onmicrosoft.com"
+$env:Graph__MailRecipient = "ops@contoso.onmicrosoft.com"
+```
+
+- 创建工单后发送邮件（`/users/{id}/sendMail`）并创建日历事件（`/users/{id}/events`，时区 `China Standard Time`）。
+- 通知失败只记 Warning，不影响工单创建。
+- 429 / 503 自动重试（优先 `Retry-After`，否则指数退避）。
+- Webhook 校验：`POST /api/graph/webhook?validationToken=...` 原样返回 token。
+- 权限、配置与租户就绪后的验收步骤见 [docs/graph-integration.md](docs/graph-integration.md)。
 
 ## 部署
 

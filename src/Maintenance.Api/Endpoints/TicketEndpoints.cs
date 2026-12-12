@@ -1,3 +1,4 @@
+using Maintenance.Api.Graph;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Models;
 using Maintenance.Api.Security;
@@ -126,9 +127,24 @@ public static class TicketEndpoints
     private static async Task<IResult> CreateTicket(
         CreateTicketRequest request,
         ITicketService service,
+        IGraphNotificationService notifications,
+        ILoggerFactory loggerFactory,
         CancellationToken ct)
     {
         var ticket = await service.CreateAsync(request, ct);
+
+        // 通知是尽力而为：Graph 失败不能影响工单创建结果。
+        try
+        {
+            await notifications.NotifyTicketCreatedAsync(ticket, ct);
+        }
+        catch (Exception ex)
+        {
+            loggerFactory
+                .CreateLogger("Maintenance.Api.Endpoints.TicketEndpoints")
+                .LogWarning(ex, "工单 {TicketId} 已创建，但 Graph 通知失败。", ticket.Id);
+        }
+
         return Results.Created($"/api/tickets/{ticket.Id}", ticket);
     }
 

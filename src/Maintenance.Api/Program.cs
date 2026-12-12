@@ -1,7 +1,9 @@
 using System.Text;
 using System.Threading.RateLimiting;
+using Azure.Identity;
 using Maintenance.Api.Data;
 using Maintenance.Api.Endpoints;
+using Maintenance.Api.Graph;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Security;
 using Maintenance.Api.Services;
@@ -11,6 +13,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.Graph;
 using Microsoft.IdentityModel.Tokens;
 using Scalar.AspNetCore;
 
@@ -60,6 +63,39 @@ builder.Services.AddScoped<ITicketService, EfTicketService>();
 builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<AuthService>();
+
+// Graph 默认关闭：没有租户时不发起任何请求，工单创建走 NoOp 通知。
+builder.Services.AddOptions<GraphOptions>()
+    .Bind(builder.Configuration.GetSection(GraphOptions.SectionName));
+
+var graphEnabled = builder.Configuration.GetValue("Graph:Enabled", false);
+if (graphEnabled)
+{
+    builder.Services.AddOptions<GraphOptions>()
+        .Validate(
+            o => o.HasRequiredConfiguration,
+            "Graph 已启用，但缺少 TenantId / ClientId / ClientSecret / MailSenderUserId / MailRecipient 配置")
+        .ValidateOnStart();
+
+    builder.Services.AddSingleton(sp =>
+    {
+        var options = sp.GetRequiredService<IOptions<GraphOptions>>().Value;
+        var httpClient = new HttpClient(new RetryAfterHandler(new HttpClientHandler()))
+        {
+            Timeout = TimeSpan.FromSeconds(30),
+        };
+        var credential = new ClientSecretCredential(options.TenantId, options.ClientId, options.ClientSecret);
+
+        return new GraphServiceClient(httpClient, credential, options.Scopes);
+    });
+    builder.Services.AddSingleton<GraphNotificationService>();
+    builder.Services.AddSingleton<IGraphNotificationService>(sp => sp.GetRequiredService<GraphNotificationService>());
+    builder.Services.AddSingleton<GraphEventReader>();
+}
+else
+{
+    builder.Services.AddSingleton<IGraphNotificationService, NoOpGraphNotificationService>();
+}
 
 builder.Services.AddHealthChecks()
     .AddCheck<DatabaseHealthCheck>("database", tags: ["ready"]);
@@ -202,6 +238,7 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapTicketEndpoints();
+app.MapGraphWebhookEndpoints();
 
 // 存活检查：进程能响应即可，不依赖数据库
 app.MapHealthChecks("/health", new HealthCheckOptions
