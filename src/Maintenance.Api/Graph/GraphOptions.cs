@@ -32,6 +32,20 @@ public sealed class GraphOptions
 
     public string[] Scopes { get; set; } = ["https://graph.microsoft.com/.default"];
 
+    /// <summary>Graph 变更通知回调地址，必须是公网 HTTPS。</summary>
+    public string WebhookUrl { get; set; } = string.Empty;
+
+    /// <summary>订阅与通知共用的校验串，生产环境必须为非空随机值。</summary>
+    public string WebhookClientState { get; set; } = string.Empty;
+
+    public int SubscriptionMinutes { get; set; } = 60;
+
+    public int MaxSubscriptions { get; set; } = 1;
+
+    public string[] SubscriptionChangeTypes { get; set; } = ["created", "updated"];
+
+    public string EventSubscriptionResource => $"users/{MailSenderUserId}/events";
+
     public string EffectiveCalendarUserId =>
         string.IsNullOrWhiteSpace(CalendarUserId) ? MailSenderUserId : CalendarUserId;
 

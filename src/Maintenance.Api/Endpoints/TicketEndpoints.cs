@@ -1,8 +1,10 @@
+using System.Security.Claims;
 using Maintenance.Api.Graph;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Models;
 using Maintenance.Api.Security;
 using Maintenance.Api.Services;
+using Maintenance.Api.SharePoint;
 using Microsoft.Extensions.Options;
 
 namespace Maintenance.Api.Endpoints;
@@ -167,6 +169,8 @@ public static class TicketEndpoints
     private static async Task<IResult> CloseTicket(
         int id,
         ITicketService service,
+        ISharePointArchiveService archiveService,
+        ILoggerFactory loggerFactory,
         HttpContext http,
         CancellationToken ct)
     {
@@ -175,8 +179,35 @@ public static class TicketEndpoints
         {
             TicketOperationStatus.NotFound => TicketNotFound(http, id),
             TicketOperationStatus.Conflict => TicketClosed(http, result.Error),
-            _ => Results.Ok(result.Ticket),
+            _ => await CloseAndArchiveAsync(result, archiveService, loggerFactory, http, ct),
         };
+    }
+
+    private static async Task<IResult> CloseAndArchiveAsync(
+        TicketOperationResult result,
+        ISharePointArchiveService archiveService,
+        ILoggerFactory loggerFactory,
+        HttpContext http,
+        CancellationToken ct)
+    {
+        var ticket = result.Ticket!;
+        var closedBy = http.User.FindFirstValue(ClaimTypes.Name)
+                       ?? http.User.Identity?.Name
+                       ?? "unknown";
+
+        // 归档是尽力而为：SharePoint 失败不能把已完成的关闭操作变成错误。
+        try
+        {
+            await archiveService.ArchiveClosedTicketAsync(ticket, closedBy, DateTimeOffset.UtcNow, ct);
+        }
+        catch (Exception ex)
+        {
+            loggerFactory
+                .CreateLogger("Maintenance.Api.Endpoints.TicketEndpoints")
+                .LogWarning(ex, "工单 {TicketId} 已关闭，但 SharePoint 归档失败。", ticket.Id);
+        }
+
+        return Results.Ok(ticket);
     }
 
     private static IResult TicketNotFound(HttpContext http, int id) =>

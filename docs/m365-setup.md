@@ -88,6 +88,7 @@ teams login --help    # --device-code
 | `teams login` | ⏸ 待租户 | 当前无租户，未执行登录 |
 | Teams 侧载开关 | ⏸ 待租户 | 需管理员在 Teams 管理中心开启自定义应用上传 |
 | 工单真实邮件 / 日历通知 | ⏸ 待租户 | 代码与 mock 测试已完成，见 [graph-integration.md](graph-integration.md) |
+| 真实 SharePoint 归档 | ⏸ 待租户 | 代码、分片与 mock 测试已完成，见 [sharepoint-archive.md](sharepoint-archive.md) |
 
 ## 5. 追踪表
 
@@ -113,6 +114,16 @@ teams login --help    # --device-code
 | 18 | 分页 / `$select` 封装 + webhook validationToken | ✅ | `GraphEventReader` 两页分页测试；webhook 原样回显测试 |
 | 19 | 工单创建钩子 + 通知失败降级 | ✅ | 通知异常时仍返回 201，默认注册 NoOp |
 | 20 | Graph mock 测试总数 | ✅ | `Maintenance.Api.Tests` 42/42 + `GraphDemo.Tests` 12/12 |
+| 21 | `$batch` 封装 + 测试 | ✅ | `GraphBatchReader`：POST /$batch 请求结构与响应解析 |
+| 22 | 变更订阅创建 / 续订 / clientState / 去重 | ✅ 代码 | `GraphSubscriptionService` + webhook 校验；真实订阅待租户 |
+| 23 | 权限文档同步 | ✅ | `graph-permissions.md` 补 `Mail.Send`、`Calendars.ReadWrite`、`Sites.Selected` |
+| 24 | SharePoint 模型 / 配置 / NoOp / 解析 | ✅ | `SharePoint/`：site / drive / list 解析 + fake 测试 |
+| 25 | 归档元数据 + HTML + 列表行 | ✅ | TicketId / Device / ClosedBy / ClosedAt / Status / FileCount / ArchiveUrl |
+| 26 | 小文件上传 + 大文件分片 | ✅ | 4 MiB 阈值；createUploadSession + Content-Range（320 KiB 倍数） |
+| 27 | 工单关闭钩子（幂等 / 失败降级） | ✅ | 关闭人来自 JWT；归档失败仍返回 200；重复关闭不重复归档 |
+| 28 | SharePoint 权限方案（Sites.Selected / PnP） | ✅ 文档 | [sharepoint-archive.md](sharepoint-archive.md) |
+| 29 | Graph / SharePoint mock 测试总数 | ✅ | `Maintenance.Api.Tests` 62/62 + `GraphDemo.Tests` 12/12 |
+| 30 | 真实建库 / 上传 / 检索 / 权限授予 | ⏸ 待租户 | 需要 M365 租户与管理员同意 |
 
 ## 6. 安全注意
 

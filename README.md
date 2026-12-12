@@ -156,7 +156,7 @@ curl -f http://localhost:18080/health/ready
 ## 测试与 CI
 
 - 测试项目：
-  - `tests/Maintenance.Api.Tests`：42 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph mock 11）。
+  - `tests/Maintenance.Api.Tests`：62 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 31）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
 
 ```powershell
@@ -178,11 +178,12 @@ CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、tes
 src/Maintenance.Api/
   Data/            AppDbContext、实体、迁移、种子
   Endpoints/       认证 / 工单 / 压测 / Graph webhook 接口
-  Graph/           Graph 配置、通知接口、邮件/日历实现、重试与分页封装
+  Graph/           Graph 配置、通知接口、邮件/日历实现、重试、批处理、订阅与去重
   Infrastructure/  错误处理、TraceId、安全响应头、选项、校验过滤器
   Models/          API 契约与领域模型
   Security/        JWT、PBKDF2、角色与策略常量
   Services/        工单与认证服务
+  SharePoint/      SharePoint 归档：站点/库/列表解析、HTML、文件上传
 src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
 ```
 
@@ -195,11 +196,13 @@ src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock �
 | Teams CLI 3.1.0（`@microsoft/teams.cli`，命令 `teams`） | ✅ 已安装并验证 |
 | Agents Playground 0.2.30 | ✅ 已安装并验证 |
 | GraphDemo（认证 + Graph 连通性冒烟） | ✅ 已实现，12 个 mock 测试通过 |
-| Graph 集成代码轨（邮件 / 日历 / 重试 / webhook） | ✅ 已实现，默认关闭，11 个 mock 测试通过 |
+| Graph 集成代码轨（邮件 / 日历 / 重试 / 批处理 / 订阅 / webhook） | ✅ 已实现，默认关闭 |
+| SharePoint 归档代码轨（HTML + 列表行 + 分片上传） | ✅ 已实现，默认关闭，真实归档待租户 |
 | 环境核对表与租户路线 | ✅ [docs/m365-setup.md](docs/m365-setup.md) |
 | Graph 权限设计（delegated / application） | ✅ [docs/graph-permissions.md](docs/graph-permissions.md) |
 | Graph 集成说明（配置 / 重试 / 验收） | ✅ [docs/graph-integration.md](docs/graph-integration.md) |
-| `teams login`、应用注册、真实邮件/日历、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
+| SharePoint 归档说明（权限 / 分片 / 验收） | ✅ [docs/sharepoint-archive.md](docs/sharepoint-archive.md) |
+| `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
 
 Teams CLI 与本地 Playground：
 
@@ -243,8 +246,26 @@ $env:Graph__MailRecipient = "ops@contoso.onmicrosoft.com"
 - 创建工单后发送邮件（`/users/{id}/sendMail`）并创建日历事件（`/users/{id}/events`，时区 `China Standard Time`）。
 - 通知失败只记 Warning，不影响工单创建。
 - 429 / 503 自动重试（优先 `Retry-After`，否则指数退避）。
+- `$batch`：`GraphBatchReader` 一次请求批量读取多个资源。
+- 变更订阅：`GraphSubscriptionService` 创建 / 续订订阅；webhook 校验 `clientState`、去重，并受 `MaxSubscriptions` 限制。
 - Webhook 校验：`POST /api/graph/webhook?validationToken=...` 原样返回 token。
 - 权限、配置与租户就绪后的验收步骤见 [docs/graph-integration.md](docs/graph-integration.md)。
+
+SharePoint 归档（默认关闭）：
+
+```powershell
+$env:Graph__Enabled = "true"
+$env:SharePoint__Enabled = "true"
+$env:SharePoint__SiteId = "contoso.sharepoint.com,<siteCollectionId>,<webId>"
+$env:SharePoint__DriveName = "Documents"
+$env:SharePoint__ListName = "TicketArchives"
+```
+
+- 关闭工单后生成 HTML 归档文件并写入 `TicketArchives` 列表行（TicketId / Device / ClosedBy / ClosedAt / Status / FileCount / ArchiveUrl）。
+- 小于 4 MiB 单次上传；超过走 `createUploadSession` 分片（320 KiB 倍数、`Content-Range`）。
+- 同一 TicketId 已归档时跳过；重复关闭返回 409，不重复归档。
+- 归档失败只记 Warning，不影响关闭结果。
+- 权限（`Sites.Selected`）、分片规则与验收步骤见 [docs/sharepoint-archive.md](docs/sharepoint-archive.md)。
 
 ## 部署
 

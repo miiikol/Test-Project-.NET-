@@ -6,8 +6,13 @@ using Microsoft.Graph;
 
 namespace Maintenance.Api.Tests.Graph;
 
-/// <summary>记录每次请求的方法 / URL / Body，供断言使用。</summary>
-internal sealed record RecordedRequest(HttpMethod Method, string Uri, string Body);
+/// <summary>记录每次请求的方法 / URL / Body / 关键头，供断言使用。</summary>
+internal sealed record RecordedRequest(
+    HttpMethod Method,
+    string Uri,
+    string Body,
+    string? ContentType = null,
+    string? ContentRange = null);
 
 /// <summary>按预设队列返回响应，并记录收到的请求；无需真实网络。</summary>
 internal sealed class RecordingHandler : HttpMessageHandler
@@ -36,7 +41,12 @@ internal sealed class RecordingHandler : HttpMessageHandler
             ? string.Empty
             : await request.Content.ReadAsStringAsync(cancellationToken);
 
-        Requests.Add(new RecordedRequest(request.Method, request.RequestUri!.ToString(), body));
+        Requests.Add(new RecordedRequest(
+            request.Method,
+            request.RequestUri!.ToString(),
+            body,
+            request.Content?.Headers.ContentType?.MediaType,
+            request.Content?.Headers.ContentRange?.ToString()));
 
         if (_responses.Count == 0)
         {
