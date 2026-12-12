@@ -29,8 +29,14 @@ src/Maintenance.Api/Graph/
   GraphNotificationService.cs     sendMail + events 实现
   RetryAfterHandler.cs            429 / 503 重试管道
   GraphEventReader.cs             $select + @odata.nextLink 分页封装
+  GraphBatchReader.cs             POST /$batch 批量请求封装
+  GraphSubscriptionService.cs     订阅创建 / 续订
+  NoOpGraphSubscriptionService.cs 订阅空实现
+  GraphNotificationDeduplicator.cs 通知去重
+  GraphBearerTokenHandler.cs      原始 REST 请求的 Bearer 令牌
+  GraphHttpClient.cs              共享 Graph HTTP 管道
 src/Maintenance.Api/Endpoints/
-  GraphWebhookEndpoints.cs        validationToken 校验端点
+  GraphWebhookEndpoints.cs        validationToken + clientState 校验 + 去重
 ```
 
 工单创建钩子在 `TicketEndpoints.CreateTicket`：保存工单后调用 `NotifyTicketCreatedAsync`，异常被捕获并记录日志，HTTP 仍返回 201。
@@ -63,6 +69,11 @@ src/Maintenance.Api/Endpoints/
 | `CalendarUserId` | 日历所属用户，留空复用 `MailSenderUserId` |
 | `TimeZoneId` | Graph 日历时区，国内用 `China Standard Time` |
 | `EventDurationMinutes` | 日历事件时长，默认 30 分钟 |
+| `WebhookUrl` | 变更通知回调地址，必须是公网 HTTPS |
+| `WebhookClientState` | 订阅与通知共用的校验串，生产必须为非空随机值 |
+| `SubscriptionMinutes` | 订阅有效期（分钟） |
+| `MaxSubscriptions` | 进程内允许的最大订阅数 |
+| `SubscriptionChangeTypes` | 订阅的变更类型，默认 `created,updated` |
 
 启用时（`Graph:Enabled=true`）启动校验会检查上述必填项，缺失直接启动失败，避免上线后才发现配置为空。
 
@@ -95,23 +106,46 @@ $env:Graph__CalendarUserId = "facility@contoso.onmicrosoft.com"
 - 使用 `$top` 控制页大小，`$orderby=start/dateTime` 排序。
 - 跟随 `@odata.nextLink` 直到没有下一页。
 
-## 6. Webhook 校验端点
+## 6. 变更订阅与 Webhook
+
+启动时（`Graph:Enabled=true`）由 `GraphSubscriptionHostedService` 创建或续订事件订阅：
+
+- `POST /subscriptions`：`changeType`、`notificationUrl`、`resource`、`expirationDateTime`、`clientState`。
+- `PATCH /subscriptions/{id}`：临近到期（10 分钟内）时续订。
+- 订阅仅保存在进程内，重启后重新创建；多实例部署需改为持久化。
 
 `POST /api/graph/webhook`：
 
 - 带 `validationToken` 查询参数：原样返回纯文本，状态 200，供 Graph 订阅校验。
-- 不带 token：返回 202，预留给正式变更通知。
+- 正常通知：逐条校验 `clientState`（配置为空时跳过，仅本地开发），不匹配返回 401；按 `subscriptionId|resource|changeType` 去重后返回 202。
+- 非法 JSON 返回 400；无 body 返回 202。
 
-该端点匿名可访问，便于 Graph 服务回调；正式上线时应再校验 `clientState` 与来源。
+## 7. 批量请求
 
-## 7. 测试覆盖（无租户）
+`GraphBatchReader` 封装 `POST /$batch`：
+
+```csharp
+var responses = await batchReader.SendAsync(
+[
+    new GraphBatchRequest("1", "GET", "/users?$select=id,displayName&$top=1"),
+    new GraphBatchRequest("2", "GET", "/users/missing"),
+]);
+```
+
+- 请求体为 `{"requests":[{"id","method","url"}]}`。
+- 响应按 `id` 返回 `status` 与 `body`，单个子请求失败不会让整个批次失败。
+
+## 8. 测试覆盖（无租户）
 
 | 测试文件 | 场景 |
 | --- | --- |
 | `GraphNotificationServiceTests` | 邮件 URL / 收件人 / 主题；日历 URL / 时区 |
 | `RetryAfterHandlerTests` | 429 后成功、503 指数退避、重试耗尽、非瞬时状态不重试 |
 | `GraphEventReaderTests` | `$select` / `$top` / `$orderby` 查询参数与两页分页 |
-| `GraphWebhookTests` | validationToken 原样返回、无 token 返回 202 |
+| `GraphBatchReaderTests` | `$batch` 请求体结构与响应解析 |
+| `GraphSubscriptionServiceTests` | 订阅创建 / 续订 / 上限 / 必填校验 |
+| `GraphNotificationDeduplicatorTests` | TTL 内去重、不同 key、过期后重新接受 |
+| `GraphWebhookTests` | validationToken 原样返回、clientState 拒绝、合法通知 202、非法 JSON 400 |
 | `TicketNotificationTests` | 默认注册 NoOp；通知抛异常时工单仍创建成功 |
 
 ```powershell
@@ -119,15 +153,16 @@ dotnet test tests/Maintenance.Api.Tests
 dotnet test tests/GraphDemo.Tests
 ```
 
-## 8. 权限与租户就绪后的验收
+## 9. 权限与租户就绪后的验收
 
 Application 权限（需要管理员同意）：
 
 | 权限 | 用途 |
 | --- | --- |
 | `Mail.Send` | `/users/{id}/sendMail` |
-| `Calendars.ReadWrite` | `/users/{id}/events` |
+| `Calendars.ReadWrite` | `/users/{id}/events`、`POST /subscriptions`（events 资源） |
 | `User.Read.All` | 按 UPN / object id 解析用户（可选，视发件人配置方式） |
+| `Sites.Selected` | SharePoint 归档站点（仅授予指定站点，详见 [sharepoint-archive.md](sharepoint-archive.md)） |
 
 租户就绪后的验收步骤：
 
@@ -140,7 +175,7 @@ Application 权限（需要管理员同意）：
 
 > 无租户时不要把 mock 测试结果当作真实调用证据；真实邮件、日历与截图统一标记「待租户」。
 
-## 9. 常见问题
+## 10. 常见问题
 
 - **`China Standard Time` 报错**：Graph 要求 Windows 时区 ID，不是 `Asia/Shanghai`；如需跨平台可用 `China Standard Time` 的等价映射。
 - **sendMail 请求体大小写**：SDK 6.12 顶层序列化为 `Message` / `SaveToSentItems`，Graph 服务端可接受，测试按大小写不敏感断言。

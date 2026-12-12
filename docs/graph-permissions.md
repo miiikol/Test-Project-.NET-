@@ -22,6 +22,11 @@
 | 租户用户列表 | `GET /users` | `User.Read.All` | Application | 是 | 需要租户 |
 | 当前用户邮件 | `GET /me/messages` | `Mail.Read` | Delegated | 通常否，租户可禁用用户同意 | 需要 Exchange 邮箱 |
 | 后台读取指定用户邮件 | `GET /users/{id}/messages` | `Mail.Read` | Application | 是 | 需要 Exchange 许可 |
+| 工单通知邮件 | `POST /users/{id}/sendMail` | `Mail.Send` | Application | 是 | 需要 Exchange 邮箱；本项目默认关闭 |
+| 工单日历事件 | `POST /users/{id}/events` | `Calendars.ReadWrite` | Application | 是 | 时区使用 `China Standard Time` |
+| 变更通知订阅 | `POST /subscriptions`、`PATCH /subscriptions/{id}` | `Calendars.ReadWrite`（events 资源） | Application | 是 | 订阅与续订；clientState 必填 |
+| SharePoint 归档 | `/sites/{id}`、`/drives/{id}`、`/lists/{id}/items` | `Sites.Selected` | Application | 是 | 仅授予指定站点，避免 Sites.ReadWrite.All |
+| 站点级权限授予 | `POST /sites/{id}/permissions` | `Sites.FullControl.All`（由管理员执行一次） | Application | 是 | 用于把应用授权到目标站点 |
 
 ## 3. 应用注册参数（Maintenance-M365）
 
@@ -32,7 +37,7 @@
 | 公共客户端流 | 启用 |
 | 客户端密钥 | 环境变量保存，禁止提交 |
 | Delegated 权限 | `User.Read`、`Mail.Read` |
-| Application 权限 | `User.Read.All` |
+| Application 权限 | `User.Read.All`、`Mail.Send`、`Calendars.ReadWrite`、`Sites.Selected` |
 
 ## 4. Delegated 流程（MSAL.NET 示例，未实测）
 
@@ -106,4 +111,6 @@ var users = await http.GetStringAsync("https://graph.microsoft.com/v1.0/users?$t
 - **Application 权限必须管理员同意**，只添加权限不授权会得到 403。
 - **客户端密钥会过期**，上线前设置轮换与到期提醒；泄漏后立即删除并重建。
 - **最小权限**：只加当前场景需要的权限，`Mail.Read` 能读全邮箱，慎用。
+- **SharePoint 最小权限**：优先 `Sites.Selected` 并授予到具体站点，不要用 `Sites.ReadWrite.All`；详见 [sharepoint-archive.md](sharepoint-archive.md)。
+- **订阅校验**：创建订阅时必须设置 `clientState`，webhook 端逐条校验并去重，不能只回显 validationToken。
 - **单租户 vs 多租户**：练习项目用单租户即可，避免跨租户同意与验证成本。

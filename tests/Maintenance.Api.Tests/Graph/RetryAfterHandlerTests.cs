@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Text;
 using Maintenance.Api.Graph;
 using Xunit;
 
@@ -75,6 +76,34 @@ public sealed class RetryAfterHandlerTests
         Assert.Empty(delays);
     }
 
+    [Fact]
+    public async Task PostWithBody_IsRetriedWithSameBody()
+    {
+        var delays = new List<TimeSpan>();
+        var inner = new SequenceHandler(
+            () => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero) },
+            },
+            () => new HttpResponseMessage(HttpStatusCode.Accepted));
+
+        using var client = CreateClient(inner, maxRetries: 2, delays);
+        using var content = new StringContent(
+            """{"message":{"subject":"重试测试"}}""",
+            Encoding.UTF8,
+            "application/json");
+
+        var response = await client.PostAsync("/v1.0/users/u1/sendMail", content);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(2, inner.Attempts);
+        Assert.All(inner.Requests, request =>
+        {
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("""{"message":{"subject":"重试测试"}}""", request.Body);
+        });
+    }
+
     private static HttpClient CreateClient(
         HttpMessageHandler inner,
         int maxRetries,
@@ -99,13 +128,21 @@ public sealed class RetryAfterHandlerTests
 
         public int Attempts => _attempts;
 
-        protected override Task<HttpResponseMessage> SendAsync(
+        public List<(HttpMethod Method, string Body)> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            Requests.Add((
+                request.Method,
+                request.Content is null
+                    ? string.Empty
+                    : await request.Content.ReadAsStringAsync(cancellationToken)));
+
             var response = responses[Math.Min(_attempts, responses.Length - 1)]();
             _attempts++;
-            return Task.FromResult(response);
+            return response;
         }
     }
 }

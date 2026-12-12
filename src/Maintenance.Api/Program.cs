@@ -1,12 +1,12 @@
 using System.Text;
 using System.Threading.RateLimiting;
-using Azure.Identity;
 using Maintenance.Api.Data;
 using Maintenance.Api.Endpoints;
 using Maintenance.Api.Graph;
 using Maintenance.Api.Infrastructure;
 using Maintenance.Api.Security;
 using Maintenance.Api.Services;
+using Maintenance.Api.SharePoint;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.Graph;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.Kiota.Abstractions.Authentication;
 using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -64,9 +65,11 @@ builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
 builder.Services.AddSingleton<JwtTokenService>();
 builder.Services.AddScoped<AuthService>();
 
-// Graph 默认关闭：没有租户时不发起任何请求，工单创建走 NoOp 通知。
+// Graph 默认关闭：没有租户时不发起任何请求，工单创建与关闭走 NoOp。
 builder.Services.AddOptions<GraphOptions>()
     .Bind(builder.Configuration.GetSection(GraphOptions.SectionName));
+
+builder.Services.AddSingleton<GraphNotificationDeduplicator>();
 
 var graphEnabled = builder.Configuration.GetValue("Graph:Enabled", false);
 if (graphEnabled)
@@ -78,23 +81,57 @@ if (graphEnabled)
         .ValidateOnStart();
 
     builder.Services.AddSingleton(sp =>
-    {
-        var options = sp.GetRequiredService<IOptions<GraphOptions>>().Value;
-        var httpClient = new HttpClient(new RetryAfterHandler(new HttpClientHandler()))
-        {
-            Timeout = TimeSpan.FromSeconds(30),
-        };
-        var credential = new ClientSecretCredential(options.TenantId, options.ClientId, options.ClientSecret);
+        new GraphHttpClient(GraphHttpClientFactory.Create(sp.GetRequiredService<IOptions<GraphOptions>>().Value)));
 
-        return new GraphServiceClient(httpClient, credential, options.Scopes);
-    });
+    builder.Services.AddSingleton(sp =>
+        new GraphServiceClient(
+            sp.GetRequiredService<GraphHttpClient>().Http,
+            new AnonymousAuthenticationProvider(),
+            GraphHttpClientFactory.BaseUrl));
+
     builder.Services.AddSingleton<GraphNotificationService>();
     builder.Services.AddSingleton<IGraphNotificationService>(sp => sp.GetRequiredService<GraphNotificationService>());
     builder.Services.AddSingleton<GraphEventReader>();
+    builder.Services.AddSingleton(sp => new GraphBatchReader(sp.GetRequiredService<GraphHttpClient>().Http));
+    builder.Services.AddSingleton(sp => new GraphSubscriptionService(
+        sp.GetRequiredService<GraphHttpClient>().Http,
+        sp.GetRequiredService<IOptions<GraphOptions>>().Value));
+    builder.Services.AddSingleton<IGraphSubscriptionService>(sp => sp.GetRequiredService<GraphSubscriptionService>());
+    builder.Services.AddHostedService<GraphSubscriptionHostedService>();
 }
 else
 {
     builder.Services.AddSingleton<IGraphNotificationService, NoOpGraphNotificationService>();
+    builder.Services.AddSingleton<IGraphSubscriptionService, NoOpGraphSubscriptionService>();
+}
+
+// SharePoint 归档默认关闭；开启时必须同时启用 Graph（共用应用凭据）。
+builder.Services.AddOptions<SharePointOptions>()
+    .Bind(builder.Configuration.GetSection(SharePointOptions.SectionName));
+
+var sharePointEnabled = builder.Configuration.GetValue("SharePoint:Enabled", false);
+if (sharePointEnabled)
+{
+    if (!graphEnabled)
+    {
+        throw new InvalidOperationException(
+            "SharePoint 归档依赖 Graph 凭据，请同时设置 Graph:Enabled=true。");
+    }
+
+    builder.Services.AddOptions<SharePointOptions>()
+        .Validate(
+            o => o.HasRequiredConfiguration,
+            "SharePoint 已启用，但 SiteId（或 SiteHostname + SitePath）、ListName、ChunkSizeBytes（320 KiB 倍数）配置不完整")
+        .ValidateOnStart();
+
+    builder.Services.AddSingleton(sp => new GraphSharePointArchiveService(
+        sp.GetRequiredService<GraphHttpClient>().Http,
+        sp.GetRequiredService<IOptions<SharePointOptions>>().Value));
+    builder.Services.AddSingleton<ISharePointArchiveService>(sp => sp.GetRequiredService<GraphSharePointArchiveService>());
+}
+else
+{
+    builder.Services.AddSingleton<ISharePointArchiveService, NoOpSharePointArchiveService>();
 }
 
 builder.Services.AddHealthChecks()
@@ -239,7 +276,6 @@ app.UseAuthorization();
 app.MapAuthEndpoints();
 app.MapTicketEndpoints();
 app.MapGraphWebhookEndpoints();
-
 // 存活检查：进程能响应即可，不依赖数据库
 app.MapHealthChecks("/health", new HealthCheckOptions
 {
