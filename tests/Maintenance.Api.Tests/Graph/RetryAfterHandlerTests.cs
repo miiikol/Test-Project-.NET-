@@ -1,0 +1,111 @@
+using System.Net;
+using System.Net.Http.Headers;
+using Maintenance.Api.Graph;
+using Xunit;
+
+namespace Maintenance.Api.Tests.Graph;
+
+public sealed class RetryAfterHandlerTests
+{
+    [Fact]
+    public async Task TooManyRequests_WithRetryAfter_RetriesOnceThenSucceeds()
+    {
+        var delays = new List<TimeSpan>();
+        var inner = new SequenceHandler(
+            () => new HttpResponseMessage(HttpStatusCode.TooManyRequests)
+            {
+                Headers = { RetryAfter = new RetryConditionHeaderValue(TimeSpan.Zero) },
+            },
+            () => new HttpResponseMessage(HttpStatusCode.OK));
+
+        using var client = CreateClient(inner, maxRetries: 2, delays);
+
+        var response = await client.GetAsync("/v1.0/me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(2, inner.Attempts);
+        Assert.Equal(new[] { TimeSpan.Zero }, delays);
+    }
+
+    [Fact]
+    public async Task ServiceUnavailable_WithoutRetryAfter_UsesExponentialBackoff()
+    {
+        var delays = new List<TimeSpan>();
+        var inner = new SequenceHandler(
+            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            () => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable),
+            () => new HttpResponseMessage(HttpStatusCode.OK));
+
+        using var client = CreateClient(inner, maxRetries: 2, delays, baseDelay: TimeSpan.FromSeconds(1));
+
+        var response = await client.GetAsync("/v1.0/me");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(3, inner.Attempts);
+        Assert.Equal(new[] { TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2) }, delays);
+    }
+
+    [Fact]
+    public async Task RetriesExhausted_ReturnsLastResponse()
+    {
+        var delays = new List<TimeSpan>();
+        var inner = new SequenceHandler(() => new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+
+        using var client = CreateClient(inner, maxRetries: 2, delays);
+
+        var response = await client.GetAsync("/v1.0/me");
+
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal(3, inner.Attempts);
+        Assert.Equal(2, delays.Count);
+    }
+
+    [Fact]
+    public async Task NonTransientStatus_IsNotRetried()
+    {
+        var delays = new List<TimeSpan>();
+        var inner = new SequenceHandler(() => new HttpResponseMessage(HttpStatusCode.BadRequest));
+
+        using var client = CreateClient(inner, maxRetries: 2, delays);
+
+        var response = await client.GetAsync("/v1.0/me");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(1, inner.Attempts);
+        Assert.Empty(delays);
+    }
+
+    private static HttpClient CreateClient(
+        HttpMessageHandler inner,
+        int maxRetries,
+        List<TimeSpan> delays,
+        TimeSpan? baseDelay = null) =>
+        new(new RetryAfterHandler(
+            inner,
+            maxRetries: maxRetries,
+            baseDelay: baseDelay,
+            delay: (duration, _) =>
+            {
+                delays.Add(duration);
+                return Task.CompletedTask;
+            }))
+        {
+            BaseAddress = new Uri("https://graph.microsoft.com"),
+        };
+
+    private sealed class SequenceHandler(params Func<HttpResponseMessage>[] responses) : HttpMessageHandler
+    {
+        private int _attempts;
+
+        public int Attempts => _attempts;
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            var response = responses[Math.Min(_attempts, responses.Length - 1)]();
+            _attempts++;
+            return Task.FromResult(response);
+        }
+    }
+}

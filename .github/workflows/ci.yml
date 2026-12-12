@@ -41,6 +41,9 @@ jobs:
       - name: Test + collect coverage
         run: dotnet test tests/Maintenance.Api.Tests/Maintenance.Api.Tests.csproj -c Release --no-build --collect:"XPlat Code Coverage" --results-directory TestResults
 
+      - name: Graph mock smoke tests (GraphDemo)
+        run: dotnet test tests/GraphDemo.Tests/GraphDemo.Tests.csproj -c Release --no-build
+
       - name: Coverage gate (Services + Security >= 70%)
         shell: pwsh
         run: ./scripts/check-coverage.ps1 -SkipTest -ResultsDir ./TestResults
