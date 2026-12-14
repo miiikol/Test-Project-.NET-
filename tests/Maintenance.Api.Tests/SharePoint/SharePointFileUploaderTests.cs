@@ -25,7 +25,8 @@ public sealed class SharePointFileUploaderTests
             "TicketArchives/ticket-1.html",
             content,
             smallFileThresholdBytes: 4 * 1024 * 1024,
-            chunkSizeBytes: ChunkSize);
+            chunkSizeBytes: ChunkSize,
+            contentType: "text/html");
 
         Assert.Equal("file-1", result.ItemId);
         var request = Assert.Single(handler.Requests);
@@ -53,7 +54,8 @@ public sealed class SharePointFileUploaderTests
             "TicketArchives/ticket-2.html",
             content,
             smallFileThresholdBytes: 1,
-            chunkSizeBytes: ChunkSize);
+            chunkSizeBytes: ChunkSize,
+            contentType: "text/html");
 
         Assert.Equal("file-2", result.ItemId);
         Assert.Equal(3, handler.Requests.Count);
@@ -85,7 +87,8 @@ public sealed class SharePointFileUploaderTests
                 "ticket-1.html",
                 new byte[1],
                 smallFileThresholdBytes: 1,
-                chunkSizeBytes: 1_000));
+                chunkSizeBytes: 1_000,
+                contentType: "text/html"));
     }
 
     private static HttpClient CreateHttp(HttpMessageHandler handler) =>

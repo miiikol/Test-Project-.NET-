@@ -122,8 +122,12 @@ teams login --help    # --device-code
 | 26 | 小文件上传 + 大文件分片 | ✅ | 4 MiB 阈值；createUploadSession + Content-Range（320 KiB 倍数） |
 | 27 | 工单关闭钩子（幂等 / 失败降级） | ✅ | 关闭人来自 JWT；归档失败仍返回 200；重复关闭不重复归档 |
 | 28 | SharePoint 权限方案（Sites.Selected / PnP） | ✅ 文档 | [sharepoint-archive.md](sharepoint-archive.md) |
-| 29 | Graph / SharePoint mock 测试总数 | ✅ | `Maintenance.Api.Tests` 62/62 + `GraphDemo.Tests` 12/12 |
+| 29 | Graph / SharePoint mock 测试总数 | ✅ | `Maintenance.Api.Tests` 70/70 + `GraphDemo.Tests` 12/12 |
 | 30 | 真实建库 / 上传 / 检索 / 权限授予 | ⏸ 待租户 | 需要 M365 租户与管理员同意 |
+| 31 | 订阅周期续订 | ✅ 代码 | `GraphSubscriptionHostedService` 用 `PeriodicTimer` 每 5 分钟检查，失败记 Warning 下一轮重试 |
+| 32 | Webhook fail-closed + 精确去重 | ✅ | 未配置 `WebhookClientState` 返回 503；key 含 `id` / `resourceData.id`，重复通知跳过 |
+| 33 | SharePoint 归档 HTML + PDF + 附件 | ✅ 代码 | `IArchiveDocumentRenderer` + `ITicketAttachmentProvider`，`FileCount` 动态；真实 PDF / 附件归档待租户 |
+| 34 | 已知限制记录 | ✅ 文档 | 订阅 / 去重状态仅进程内（多实例需持久化）；`TicketId` 租户侧需索引 |
 
 ## 6. 安全注意
 

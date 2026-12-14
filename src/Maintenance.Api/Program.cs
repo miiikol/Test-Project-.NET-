@@ -70,6 +70,7 @@ builder.Services.AddOptions<GraphOptions>()
     .Bind(builder.Configuration.GetSection(GraphOptions.SectionName));
 
 builder.Services.AddSingleton<GraphNotificationDeduplicator>();
+builder.Services.AddSingleton<IGraphChangeNotificationHandler, NoOpGraphChangeNotificationHandler>();
 
 var graphEnabled = builder.Configuration.GetValue("Graph:Enabled", false);
 if (graphEnabled)
@@ -77,7 +78,7 @@ if (graphEnabled)
     builder.Services.AddOptions<GraphOptions>()
         .Validate(
             o => o.HasRequiredConfiguration,
-            "Graph 已启用，但缺少 TenantId / ClientId / ClientSecret / MailSenderUserId / MailRecipient 配置")
+            "Graph 已启用，但缺少 TenantId / ClientId / ClientSecret / MailSenderUserId / MailRecipient / WebhookUrl / WebhookClientState 配置")
         .ValidateOnStart();
 
     builder.Services.AddSingleton(sp =>
@@ -124,9 +125,13 @@ if (sharePointEnabled)
             "SharePoint 已启用，但 SiteId（或 SiteHostname + SitePath）、ListName、ChunkSizeBytes（320 KiB 倍数）配置不完整")
         .ValidateOnStart();
 
+    builder.Services.AddSingleton<IArchiveDocumentRenderer, SimpleArchiveDocumentRenderer>();
+    builder.Services.AddSingleton<ITicketAttachmentProvider, NoOpTicketAttachmentProvider>();
     builder.Services.AddSingleton(sp => new GraphSharePointArchiveService(
         sp.GetRequiredService<GraphHttpClient>().Http,
-        sp.GetRequiredService<IOptions<SharePointOptions>>().Value));
+        sp.GetRequiredService<IOptions<SharePointOptions>>().Value,
+        sp.GetRequiredService<IArchiveDocumentRenderer>(),
+        sp.GetRequiredService<ITicketAttachmentProvider>()));
     builder.Services.AddSingleton<ISharePointArchiveService>(sp => sp.GetRequiredService<GraphSharePointArchiveService>());
 }
 else

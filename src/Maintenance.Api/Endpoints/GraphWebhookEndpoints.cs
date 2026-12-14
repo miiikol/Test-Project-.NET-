@@ -12,7 +12,7 @@ public static class GraphWebhookEndpoints
             .WithTags("Graph")
             .WithName("GraphWebhook")
             .WithSummary("Microsoft Graph 变更通知回调")
-            .WithDescription("订阅校验时原样返回 validationToken；正常通知校验 clientState 后去重并返回 202。")
+            .WithDescription("订阅校验时原样返回 validationToken；通知必须校验 clientState，去重后交给处理器。")
             .AllowAnonymous();
 
         return app;
@@ -22,6 +22,7 @@ public static class GraphWebhookEndpoints
         HttpRequest request,
         IOptions<GraphOptions> options,
         GraphNotificationDeduplicator deduplicator,
+        IGraphChangeNotificationHandler handler,
         CancellationToken ct)
     {
         // Graph 订阅校验要求 10 秒内原样返回 token，且必须是 text/plain。
@@ -34,6 +35,16 @@ public static class GraphWebhookEndpoints
         if (request.ContentLength is 0 or null)
         {
             return Results.Accepted();
+        }
+
+        var expectedState = options.Value.WebhookClientState;
+        if (string.IsNullOrEmpty(expectedState))
+        {
+            // fail-closed：没有配置校验串时拒绝处理通知，避免接受伪造来源。
+            return Results.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Webhook 未配置校验",
+                detail: "Graph:WebhookClientState 为空，拒绝处理变更通知。");
         }
 
         JsonDocument document;
@@ -57,17 +68,13 @@ public static class GraphWebhookEndpoints
                 return Results.Accepted();
             }
 
-            var expectedState = options.Value.WebhookClientState;
-
             foreach (var notification in notifications.EnumerateArray())
             {
                 var clientState = notification.TryGetProperty("clientState", out var stateElement)
                     ? stateElement.GetString()
                     : null;
 
-                // 生产环境必须配置 clientState；为空时视为未启用校验（仅本地开发）。
-                if (!string.IsNullOrEmpty(expectedState)
-                    && !string.Equals(clientState, expectedState, StringComparison.Ordinal))
+                if (!string.Equals(clientState, expectedState, StringComparison.Ordinal))
                 {
                     return Results.Problem(
                         statusCode: StatusCodes.Status401Unauthorized,
@@ -76,10 +83,13 @@ public static class GraphWebhookEndpoints
                 }
 
                 var key = BuildDeduplicationKey(notification);
-                if (key is not null)
+                if (key is not null && !deduplicator.TryAdd(key))
                 {
-                    deduplicator.TryAdd(key);
+                    // 重复通知直接跳过，不交给处理器。
+                    continue;
                 }
+
+                await handler.HandleAsync(notification, ct);
             }
         }
 
@@ -91,14 +101,22 @@ public static class GraphWebhookEndpoints
         var subscriptionId = ReadString(notification, "subscriptionId");
         var resource = ReadString(notification, "resource");
         var changeType = ReadString(notification, "changeType");
+        // 同一 resource 下会连续产生多个事件，必须把通知 id / resourceData.id 纳入 key。
+        var eventId = ReadString(notification, "id")
+                      ?? ReadNestedString(notification, "resourceData", "id");
 
-        if (subscriptionId is null && resource is null && changeType is null)
+        if (eventId is null && subscriptionId is null && resource is null && changeType is null)
         {
             return null;
         }
 
-        return $"{subscriptionId}|{resource}|{changeType}";
+        return $"{subscriptionId}|{changeType}|{resource}|{eventId}";
     }
+
+    private static string? ReadNestedString(JsonElement element, string parentName, string propertyName) =>
+        element.TryGetProperty(parentName, out var parent) && parent.ValueKind == JsonValueKind.Object
+            ? ReadString(parent, propertyName)
+            : null;
 
     private static string? ReadString(JsonElement element, string propertyName) =>
         element.TryGetProperty(propertyName, out var value) ? value.GetString() : null;

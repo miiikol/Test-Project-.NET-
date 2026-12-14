@@ -1,4 +1,3 @@
-using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -8,10 +7,13 @@ namespace Maintenance.Api.SharePoint;
 
 /// <summary>
 /// 基于 Graph REST 的 SharePoint 归档：
-/// 解析 site / drive / list → 上传 HTML 记录 → 写入列表行；已归档直接跳过。
+/// 解析 site / drive / list → 生成 HTML + PDF + 附件 → 写入列表行；已归档直接跳过。
 /// </summary>
-public sealed class GraphSharePointArchiveService(HttpClient http, SharePointOptions options)
-    : ISharePointArchiveService
+public sealed class GraphSharePointArchiveService(
+    HttpClient http,
+    SharePointOptions options,
+    IArchiveDocumentRenderer renderer,
+    ITicketAttachmentProvider attachmentProvider) : ISharePointArchiveService
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
@@ -31,19 +33,38 @@ public sealed class GraphSharePointArchiveService(HttpClient http, SharePointOpt
             return null;
         }
 
-        var html = RenderHtml(ticket, closedBy, closedAt);
-        var fileName = $"ticket-{ticket.Id}.html";
-        var folder = options.ArchiveFolder.Trim('/');
-        var filePath = string.IsNullOrEmpty(folder) ? fileName : $"{folder}/{fileName}";
+        var attachments = (await attachmentProvider.GetAttachmentsAsync(ticket, ct))
+            .Where(attachment => !string.IsNullOrWhiteSpace(Path.GetFileName(attachment.FileName)))
+            .ToList();
 
-        var upload = await SharePointFileUploader.UploadAsync(
-            http,
+        // HTML + PDF 两个记录文件，加上真实附件数量。
+        var fileCount = 2 + attachments.Count;
+        var document = new TicketArchiveDocument(ticket, closedBy, closedAt, fileCount);
+
+        var htmlUpload = await UploadAsync(
             drive.Id,
-            filePath,
-            Encoding.UTF8.GetBytes(html),
-            options.SmallFileThresholdBytes,
-            options.ChunkSizeBytes,
+            ArchivePath($"ticket-{ticket.Id}.html"),
+            Encoding.UTF8.GetBytes(renderer.RenderHtml(document)),
+            "text/html",
             ct);
+
+        await UploadAsync(
+            drive.Id,
+            ArchivePath($"ticket-{ticket.Id}.pdf"),
+            renderer.RenderPdf(document),
+            "application/pdf",
+            ct);
+
+        foreach (var attachment in attachments)
+        {
+            var fileName = Path.GetFileName(attachment.FileName);
+            await UploadAsync(
+                drive.Id,
+                ArchivePath($"attachments/{fileName}"),
+                attachment.Content,
+                attachment.ContentType,
+                ct);
+        }
 
         var metadata = new TicketArchiveMetadata(
             ticket.Id,
@@ -51,11 +72,33 @@ public sealed class GraphSharePointArchiveService(HttpClient http, SharePointOpt
             closedBy,
             closedAt,
             TicketStatuses.Closed,
-            1,
-            upload.WebUrl);
+            fileCount,
+            htmlUpload.WebUrl);
 
         var listItemId = await CreateListItemAsync(site.Id, list.Id, metadata, ct);
         return new TicketArchiveResult(listItemId, metadata);
+    }
+
+    private Task<SharePointUploadResult> UploadAsync(
+        string driveId,
+        string filePath,
+        byte[] content,
+        string contentType,
+        CancellationToken ct) =>
+        SharePointFileUploader.UploadAsync(
+            http,
+            driveId,
+            filePath,
+            content,
+            options.SmallFileThresholdBytes,
+            options.ChunkSizeBytes,
+            contentType,
+            ct);
+
+    private string ArchivePath(string fileName)
+    {
+        var folder = options.ArchiveFolder.Trim('/');
+        return string.IsNullOrEmpty(folder) ? fileName : $"{folder}/{fileName}";
     }
 
     private async Task<SharePointSite> ResolveSiteAsync(CancellationToken ct)
@@ -169,25 +212,4 @@ public sealed class GraphSharePointArchiveService(HttpClient http, SharePointOpt
 
     private static string ReadString(JsonElement element, string propertyName) =>
         element.TryGetProperty(propertyName, out var value) ? value.GetString() ?? string.Empty : string.Empty;
-
-    private static string RenderHtml(Ticket ticket, string closedBy, DateTimeOffset closedAt) =>
-        $$"""
-        <!DOCTYPE html>
-        <html lang="zh-CN">
-        <head>
-          <meta charset="utf-8">
-          <title>工单 #{{ticket.Id}} 归档</title>
-        </head>
-        <body>
-          <h1>工单 #{{ticket.Id}} {{WebUtility.HtmlEncode(ticket.Title)}}</h1>
-          <dl>
-            <dt>设备</dt><dd>{{WebUtility.HtmlEncode(ticket.Device)}}</dd>
-            <dt>状态</dt><dd>{{ticket.Status}}</dd>
-            <dt>创建时间</dt><dd>{{ticket.CreatedAt:yyyy-MM-dd HH:mm:ss}} UTC</dd>
-            <dt>关闭人</dt><dd>{{WebUtility.HtmlEncode(closedBy)}}</dd>
-            <dt>关闭时间</dt><dd>{{closedAt:yyyy-MM-dd HH:mm:ss}} UTC</dd>
-          </dl>
-        </body>
-        </html>
-        """;
 }
