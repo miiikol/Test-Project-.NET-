@@ -140,9 +140,15 @@ teams login --help    # --device-code
 | 44 | `/ticket` 查询 + Adaptive Card（工单号/标题/设备/状态 + 打开工单按钮） | ✅ 本地实测 | 调 18080 真实 API；`Action.OpenUrl` 按钮可点 |
 | 45 | Agents Playground anonymous 模式实测 | ✅ | `AGENTSSDK_ALLOW_ANONYMOUS=true`；截图见 [ticket-bot.md](ticket-bot.md) |
 | 46 | 主动通知（ConversationReference + ContinueConversationAsync + 超时扫描） | ✅ 代码 + 单测 | 默认 `Proactive:Enabled=false`；真实 proactive 待租户 |
-| 47 | TicketBot 离线单测 | ✅ | `tests/TicketBot.Tests` 33/33 |
+| 47 | TicketBot 离线单测 | ✅ | `tests/TicketBot.Tests` 34/34 |
 | 48 | Copilot 扩展模型文档（声明式 agent / 技能 / MCP / 连接器 / WIQD） | ✅ | [copilot-plugin-model.md](copilot-plugin-model.md) |
 | 49 | 真实 Teams / Copilot 渠道与 proactive 推送 | ⏸ 待租户 | 需要 Bot 注册、Entra 凭据与 M365 Copilot 许可 |
+| 50 | 卡片按钮 URL 改为 Tab（`?ticket=`）+ Tab 定位 + 回归测试 | ✅ 本地实测 | 点击打开 `http://localhost:5173/?ticket={id}`，不再是 401 JSON |
+| 51 | 本地三件套 E2E + 重新打包 App | ✅ | API 18080 + Tab 5173 + Bot 3978 + Playground；zip 根目录 `manifest.json` + `icons/` |
+| 52 | 阶段二架构文档 | ✅ | [stage2-architecture.md](stage2-architecture.md)：数据流 / 权限 / 安全 / Tenant Day 清单 |
+| 53 | 演示视频（5–8 分钟） | ⏸ 待录制 | 分镜与旁白 [demo-script.md](demo-script.md)；需本机图形界面录制 |
+| 54 | 阶段二验收报告 + 复盘 + Week7–12 + tag | ✅ | [ACCEPTANCE_STAGE2.md](../ACCEPTANCE_STAGE2.md)；tag `v0.2-stage2-code` |
+| 55 | Power Platform：Dataverse 初稿 + PAD 桌面流规格 | 🟡 规格完成 | [powerplatform-data-model.md](powerplatform-data-model.md) + 样例 CSV；PAD 运行待本机 GUI |
 
 ## 6. 安全注意
 

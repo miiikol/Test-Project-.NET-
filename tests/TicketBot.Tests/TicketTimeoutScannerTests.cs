@@ -66,7 +66,7 @@ public sealed class TicketTimeoutScannerTests
             channel,
             MsOptions.Create(new TicketBotOptions
             {
-                TicketOpenUrlTemplate = "http://localhost:18080/api/tickets/{id}",
+                TicketOpenUrlTemplate = "http://localhost:5173/?ticket={id}",
                 Proactive = new ProactiveOptions { StaleAfterMinutes = 60 },
             }),
             new FixedTimeProvider(new DateTimeOffset(2026, 12, 14, 12, 0, 0, TimeSpan.Zero)),

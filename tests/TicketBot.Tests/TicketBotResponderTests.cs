@@ -77,7 +77,7 @@ public sealed class TicketBotResponderTests
             reader,
             MsOptions.Create(new TicketBotOptions
             {
-                TicketOpenUrlTemplate = "http://localhost:18080/api/tickets/{id}",
+                TicketOpenUrlTemplate = "http://localhost:5173/?ticket={id}",
             }),
             NullLogger<TicketBotResponder>.Instance);
 

@@ -13,7 +13,8 @@ public sealed class TicketBotOptions
     public string Password { get; set; } = "Employee#123";
 
     /// <summary>「打开工单」按钮地址模板，{id} 会被替换成工单号。</summary>
-    public string TicketOpenUrlTemplate { get; set; } = "http://localhost:18080/api/tickets/{id}";
+    /// <remarks>默认指向 Teams Tab（带 ?ticket= 参数），点击后由 Tab 定位工单，避免直接打开需要鉴权的 API JSON。</remarks>
+    public string TicketOpenUrlTemplate { get; set; } = "http://localhost:5173/?ticket={id}";
 
     /// <summary>Bot 的 App ID；anonymous Playground 为空，真实 Teams 渠道需填 Entra 应用 ID。</summary>
     public string AppId { get; set; } = string.Empty;
