@@ -166,11 +166,16 @@ dotnet test tests/GraphDemo.Tests
 
 # 测试 + 覆盖率门禁（Services + Security ≥ 70%）
 ./scripts/check-coverage.ps1
+
+# Teams Tab 构建（CI 同款）
+cd teams-app/tab
+npm ci
+npm run build
 ```
 
 当前覆盖率：Services 91.92%、Security 93.75%，合计 **92.52%**。
 
-CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告。另有独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
+CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
 ## 项目结构
 
@@ -185,6 +190,9 @@ src/Maintenance.Api/
   Services/        工单与认证服务
   SharePoint/      SharePoint 归档：站点/库/列表解析、HTML、文件上传
 src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
+teams-app/tab/     Teams Tab：Vite + React + Fluent UI（登录 / 工单列表 / 关闭）
+teams-app/manifest Teams 应用清单 + 图标；package 为打包输出
+scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 ```
 
 ## Microsoft 365 / Teams 集成（本地优先）
@@ -197,20 +205,41 @@ src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock �
 | Agents Playground 0.2.30 | ✅ 已安装并验证 |
 | GraphDemo（认证 + Graph 连通性冒烟） | ✅ 已实现，12 个 mock 测试通过 |
 | Graph 集成代码轨（邮件 / 日历 / 重试 / 批处理 / 订阅 / webhook） | ✅ 已实现，默认关闭 |
-| SharePoint 归档代码轨（HTML + 列表行 + 分片上传） | ✅ 已实现，默认关闭，真实归档待租户 |
+| SharePoint 归档代码轨（HTML + PDF + 附件 + 列表行 + 分片上传） | ✅ 已实现，默认关闭，真实归档待租户 |
+| Teams Tab 代码轨（React + Fluent UI + 本地 API 联调） | ✅ 已实现，本地浏览器实测通过 |
+| Teams manifest / 图标 / 侧载包生成 | ✅ 可生成 `maintenance-tab.zip`，真实侧载待租户 |
+| Teams SSO 代码（`getAuthToken`） | ✅ 代码完成，Entra 校验与 SSO 登录待租户 |
 | 环境核对表与租户路线 | ✅ [docs/m365-setup.md](docs/m365-setup.md) |
 | Graph 权限设计（delegated / application） | ✅ [docs/graph-permissions.md](docs/graph-permissions.md) |
 | Graph 集成说明（配置 / 重试 / 验收） | ✅ [docs/graph-integration.md](docs/graph-integration.md) |
 | SharePoint 归档说明（权限 / 分片 / 验收） | ✅ [docs/sharepoint-archive.md](docs/sharepoint-archive.md) |
-| `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载 | ⏸ 需 M365/Entra 租户，待补 |
+| Teams Tab 说明（本地启动 / 联调 / manifest / SSO） | ✅ [docs/teams-app.md](docs/teams-app.md) |
+| `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO | ⏸ 需 M365/Entra 租户，待补 |
 
 Teams CLI 与本地 Playground：
 
 ```bash
 teams --version        # 3.1.0；engines 要求 Node.js >= 22.12，本项目使用 Node 24.11.0
 teams login            # 需要 M365 租户，当前先跳过
-agentsplayground --help
+agentsplayground --help # Bot / Agent 调试工具，不是 Tab 宿主
 ```
+
+Teams Tab 本地演示（React + Fluent UI，真实调用本地 API）：
+
+```powershell
+# 终端 1：API（18080）
+dotnet run -c Release --project src/Maintenance.Api --launch-profile http
+
+# 终端 2：Tab（5173，CORS 已放行）
+cd teams-app/tab
+npm install
+npm run dev
+```
+
+- 浏览器打开 `http://localhost:5173`，用 `employee / Employee#123` 登录查看并创建工单，用 `admin / Admin#123` 关闭工单。
+- 实测截图：[登录](docs/images/teams-tab-login.png)、[employee](docs/images/teams-tab-employee.png)、[admin](docs/images/teams-tab-admin.png)。
+- manifest 与侧载包：`scripts/generate-teams-icons.ps1` + `scripts/build-teams-package.ps1` → `teams-app/package/maintenance-tab.zip`。
+- 真实侧载、Teams SSO 与 Entra 配置见 [docs/teams-app.md](docs/teams-app.md)（标注「待租户」）。
 
 GraphDemo 最小验证载体（无租户时跑 mock 测试）：
 

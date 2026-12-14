@@ -1,4 +1,5 @@
 using Maintenance.Api.Models;
+using Microsoft.Extensions.Logging;
 
 namespace Maintenance.Api.SharePoint;
 
@@ -15,10 +16,21 @@ public interface ITicketAttachmentProvider
         CancellationToken ct = default);
 }
 
-public sealed class NoOpTicketAttachmentProvider : ITicketAttachmentProvider
+/// <summary>
+/// 默认附件来源：没有附件存储时返回空集合，让归档流程仍可完成。
+/// 记录 Debug 日志，避免「归档没有附件」被误认为附件丢失。
+/// </summary>
+public sealed class NoOpTicketAttachmentProvider(
+    ILogger<NoOpTicketAttachmentProvider>? logger = null) : ITicketAttachmentProvider
 {
     public Task<IReadOnlyList<TicketAttachment>> GetAttachmentsAsync(
         Ticket ticket,
-        CancellationToken ct = default) =>
-        Task.FromResult<IReadOnlyList<TicketAttachment>>([]);
+        CancellationToken ct = default)
+    {
+        logger?.LogDebug(
+            "工单 {TicketId} 使用 NoOp 附件来源，归档不包含附件（真实附件存储未接入）。",
+            ticket.Id);
+
+        return Task.FromResult<IReadOnlyList<TicketAttachment>>([]);
+    }
 }

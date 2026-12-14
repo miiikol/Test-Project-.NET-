@@ -64,6 +64,35 @@ jobs:
           path: TestResults/**/coverage.cobertura.xml
           if-no-files-found: error
 
+  frontend:
+    name: Teams Tab Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: teams-app/tab
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: teams-app/tab/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Validate Teams manifest / package script
+        shell: pwsh
+        working-directory: .
+        run: ./scripts/build-teams-package.ps1
+
   docker:
     name: Docker Build / Health Smoke
     runs-on: ubuntu-latest

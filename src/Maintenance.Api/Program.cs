@@ -239,6 +239,22 @@ builder.Services.AddRateLimiter(options =>
 
 var app = builder.Build();
 
+// 显式记录「代码完成、能力未接入」的降级点，避免把 NoOp 误认为真实功能已生效。
+var startupLogger = app.Services.GetRequiredService<ILoggerFactory>()
+    .CreateLogger("Maintenance.Api.Startup");
+
+if (graphEnabled)
+{
+    startupLogger.LogWarning(
+        "Graph 已启用，但变更通知业务处理器为 NoOp：webhook 仅做 clientState 校验与去重。");
+}
+
+if (sharePointEnabled)
+{
+    startupLogger.LogWarning(
+        "SharePoint 已启用，但附件来源为 NoOp（归档只含 HTML 与 PDF）；默认 PDF 仅支持 ASCII，中文会显示为 ?。");
+}
+
 // 必须在 HSTS、限流、鉴权之前执行，确保 RemoteIpAddress 与 Scheme 是真实客户端信息。
 if (forwardedHeadersEnabled)
 {
