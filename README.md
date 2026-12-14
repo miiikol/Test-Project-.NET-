@@ -156,7 +156,7 @@ curl -f http://localhost:18080/health/ready
 ## 测试与 CI
 
 - 测试项目：
-  - `tests/Maintenance.Api.Tests`：62 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 31）。
+  - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
 
 ```powershell
@@ -247,7 +247,7 @@ $env:Graph__MailRecipient = "ops@contoso.onmicrosoft.com"
 - 通知失败只记 Warning，不影响工单创建。
 - 429 / 503 自动重试（优先 `Retry-After`，否则指数退避）。
 - `$batch`：`GraphBatchReader` 一次请求批量读取多个资源。
-- 变更订阅：`GraphSubscriptionService` 创建 / 续订订阅；webhook 校验 `clientState`、去重，并受 `MaxSubscriptions` 限制。
+- 变更订阅：`GraphSubscriptionService` 创建订阅，`GraphSubscriptionHostedService` 每 5 分钟检查并续订（失败记 Warning 下一轮重试）；webhook 校验 `clientState`、按通知 id 精确去重，未配置校验串时返回 503，并受 `MaxSubscriptions` 限制。
 - Webhook 校验：`POST /api/graph/webhook?validationToken=...` 原样返回 token。
 - 权限、配置与租户就绪后的验收步骤见 [docs/graph-integration.md](docs/graph-integration.md)。
 
@@ -261,7 +261,7 @@ $env:SharePoint__DriveName = "Documents"
 $env:SharePoint__ListName = "TicketArchives"
 ```
 
-- 关闭工单后生成 HTML 归档文件并写入 `TicketArchives` 列表行（TicketId / Device / ClosedBy / ClosedAt / Status / FileCount / ArchiveUrl）。
+- 关闭工单后生成 HTML + PDF 归档记录、上传附件，并写入 `TicketArchives` 列表行（TicketId / Device / ClosedBy / ClosedAt / Status / FileCount / ArchiveUrl），`FileCount` 按实际文件数动态计算。
 - 小于 4 MiB 单次上传；超过走 `createUploadSession` 分片（320 KiB 倍数、`Content-Range`）。
 - 同一 TicketId 已归档时跳过；重复关闭返回 409，不重复归档。
 - 归档失败只记 Warning，不影响关闭结果。

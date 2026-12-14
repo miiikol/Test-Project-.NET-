@@ -56,6 +56,12 @@ src/Maintenance.Api/Endpoints/
   "CalendarUserId": "",
   "TimeZoneId": "China Standard Time",
   "EventDurationMinutes": 30,
+  "WebhookUrl": "",
+  "WebhookClientState": "",
+  "SubscriptionMinutes": 60,
+  "SubscriptionRenewCheckMinutes": 5,
+  "MaxSubscriptions": 1,
+  "SubscriptionChangeTypes": [ "created", "updated" ],
   "Scopes": [ "https://graph.microsoft.com/.default" ]
 }
 ```
@@ -72,10 +78,11 @@ src/Maintenance.Api/Endpoints/
 | `WebhookUrl` | 变更通知回调地址，必须是公网 HTTPS |
 | `WebhookClientState` | 订阅与通知共用的校验串，生产必须为非空随机值 |
 | `SubscriptionMinutes` | 订阅有效期（分钟） |
+| `SubscriptionRenewCheckMinutes` | 订阅续订检查间隔（分钟），默认 5 |
 | `MaxSubscriptions` | 进程内允许的最大订阅数 |
 | `SubscriptionChangeTypes` | 订阅的变更类型，默认 `created,updated` |
 
-启用时（`Graph:Enabled=true`）启动校验会检查上述必填项，缺失直接启动失败，避免上线后才发现配置为空。
+启用时（`Graph:Enabled=true`）启动校验会检查上述必填项（含 `WebhookUrl`、`WebhookClientState`），缺失直接启动失败，避免上线后才发现配置为空。
 
 环境变量写法：
 
@@ -108,17 +115,23 @@ $env:Graph__CalendarUserId = "facility@contoso.onmicrosoft.com"
 
 ## 6. 变更订阅与 Webhook
 
-启动时（`Graph:Enabled=true`）由 `GraphSubscriptionHostedService` 创建或续订事件订阅：
+启动时（`Graph:Enabled=true`）由 `GraphSubscriptionHostedService` 创建并按周期续订事件订阅：
 
+- 首轮立即执行，之后每 `SubscriptionRenewCheckMinutes`（默认 5 分钟）检查一次，避免默认 60 分钟有效期到期后通知中断。
 - `POST /subscriptions`：`changeType`、`notificationUrl`、`resource`、`expirationDateTime`、`clientState`。
 - `PATCH /subscriptions/{id}`：临近到期（10 分钟内）时续订。
-- 订阅仅保存在进程内，重启后重新创建；多实例部署需改为持久化。
+- 单轮失败只记 Warning，不中断后台任务，下一轮自动重试。
+- 订阅仅保存在进程内，重启后重新创建；多实例部署需改为持久化（见第 10 节）。
 
 `POST /api/graph/webhook`：
 
 - 带 `validationToken` 查询参数：原样返回纯文本，状态 200，供 Graph 订阅校验。
-- 正常通知：逐条校验 `clientState`（配置为空时跳过，仅本地开发），不匹配返回 401；按 `subscriptionId|resource|changeType` 去重后返回 202。
+- `WebhookClientState` 为空时 **fail-closed**：返回 503，拒绝处理无法校验来源的通知。
+- 正常通知：逐条校验 `clientState`，不匹配返回 401。
+- 去重 key 为 `subscriptionId|changeType|resource|id`（`id` 优先取通知 `id`，缺失时取 `resourceData.id`），同一 key 在 TTL 内重复到达时直接跳过，不交给处理器。
 - 非法 JSON 返回 400；无 body 返回 202。
+
+> 已知限制：订阅与去重状态都只在进程内。多实例部署需要改为数据库 / 分布式缓存持久化，否则各实例会各自建订阅、各自去重。
 
 ## 7. 批量请求
 
@@ -144,8 +157,9 @@ var responses = await batchReader.SendAsync(
 | `GraphEventReaderTests` | `$select` / `$top` / `$orderby` 查询参数与两页分页 |
 | `GraphBatchReaderTests` | `$batch` 请求体结构与响应解析 |
 | `GraphSubscriptionServiceTests` | 订阅创建 / 续订 / 上限 / 必填校验 |
+| `GraphSubscriptionHostedServiceTests` | 周期续订多轮执行、单轮失败后自动重试 |
 | `GraphNotificationDeduplicatorTests` | TTL 内去重、不同 key、过期后重新接受 |
-| `GraphWebhookTests` | validationToken 原样返回、clientState 拒绝、合法通知 202、非法 JSON 400 |
+| `GraphWebhookTests` | validationToken 原样返回、未配置 clientState 返回 503、clientState 不匹配 401、重复通知只处理一次、不同 resourceData.id 分别处理、非法 JSON 400 |
 | `TicketNotificationTests` | 默认注册 NoOp；通知抛异常时工单仍创建成功 |
 
 ```powershell

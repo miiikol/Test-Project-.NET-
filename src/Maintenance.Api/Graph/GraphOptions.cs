@@ -40,6 +40,9 @@ public sealed class GraphOptions
 
     public int SubscriptionMinutes { get; set; } = 60;
 
+    /// <summary>续订检查间隔（分钟），托管服务按此周期尝试续订。</summary>
+    public int SubscriptionRenewCheckMinutes { get; set; } = 5;
+
     public int MaxSubscriptions { get; set; } = 1;
 
     public string[] SubscriptionChangeTypes { get; set; } = ["created", "updated"];
@@ -54,5 +57,8 @@ public sealed class GraphOptions
         && !string.IsNullOrWhiteSpace(ClientId)
         && !string.IsNullOrWhiteSpace(ClientSecret)
         && !string.IsNullOrWhiteSpace(MailSenderUserId)
-        && !string.IsNullOrWhiteSpace(MailRecipient);
+        && !string.IsNullOrWhiteSpace(MailRecipient)
+        // 启用 Graph 即启用变更通知，因此 webhook 校验配置必须齐全，webhook 端才能 fail-closed。
+        && !string.IsNullOrWhiteSpace(WebhookUrl)
+        && !string.IsNullOrWhiteSpace(WebhookClientState);
 }

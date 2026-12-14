@@ -17,6 +17,7 @@ public static class SharePointFileUploader
         byte[] content,
         long smallFileThresholdBytes,
         int chunkSizeBytes,
+        string contentType = "application/octet-stream",
         CancellationToken ct = default)
     {
         if (chunkSizeBytes <= 0 || chunkSizeBytes % SharePointOptions.ChunkGranularity != 0)
@@ -32,7 +33,7 @@ public static class SharePointFileUploader
         if (total < smallFileThresholdBytes)
         {
             using var body = new ByteArrayContent(content);
-            body.Headers.ContentType = new MediaTypeHeaderValue("text/html");
+            body.Headers.ContentType = new MediaTypeHeaderValue(contentType);
 
             using var response = await http.PutAsync(
                 $"drives/{driveId}/root:/{encodedPath}:/content",
@@ -74,7 +75,7 @@ public static class SharePointFileUploader
         {
             var length = (int)Math.Min(chunkSizeBytes, total - offset);
             using var chunk = new ByteArrayContent(content, (int)offset, length);
-            chunk.Headers.ContentType = new MediaTypeHeaderValue("text/html");
+            chunk.Headers.ContentType = new MediaTypeHeaderValue(contentType);
             chunk.Headers.ContentRange = new ContentRangeHeaderValue(offset, offset + length - 1, total);
 
             using var response = await http.PutAsync(uploadUrl, chunk, ct);
