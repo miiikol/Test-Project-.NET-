@@ -158,11 +158,13 @@ curl -f http://localhost:18080/health/ready
 - 测试项目：
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
+  - `tests/TicketBot.Tests`：33 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
 
 ```powershell
 # 本地跑测试
 dotnet test tests/Maintenance.Api.Tests
 dotnet test tests/GraphDemo.Tests
+dotnet test tests/TicketBot.Tests
 
 # 测试 + 覆盖率门禁（Services + Security ≥ 70%）
 ./scripts/check-coverage.ps1
@@ -175,7 +177,7 @@ npm run build
 
 当前覆盖率：Services 91.92%、Security 93.75%，合计 **92.52%**。
 
-CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
+CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；含 GraphDemo 与 TicketBot 的离线测试步骤；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
 ## 项目结构
 
@@ -190,6 +192,7 @@ src/Maintenance.Api/
   Services/        工单与认证服务
   SharePoint/      SharePoint 归档：站点/库/列表解析、HTML、文件上传
 src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
+tools/TicketBot/   设备维修 Bot：Agents SDK（Echo / 工单查询 / Adaptive Card / 主动通知）
 teams-app/tab/     Teams Tab：Vite + React + Fluent UI（登录 / 工单列表 / 关闭）
 teams-app/manifest Teams 应用清单 + 图标；package 为打包输出
 scripts/           覆盖率门禁、Teams 图标生成与打包脚本
@@ -209,12 +212,16 @@ scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 | Teams Tab 代码轨（React + Fluent UI + 本地 API 联调） | ✅ 已实现，本地浏览器实测通过 |
 | Teams manifest / 图标 / 侧载包生成 | ✅ 可生成 `maintenance-tab.zip`，真实侧载待租户 |
 | Teams SSO 代码（`getAuthToken`） | ✅ 代码完成，Entra 校验与 SSO 登录待租户 |
+| Ticket Bot（Agents SDK：Echo / 工单查询 / Adaptive Card） | ✅ 本地 Playground 实测通过 |
+| Bot 主动通知代码（ConversationReference + 超时扫描） | ✅ 代码 + 单测，默认关闭，真实 proactive 待租户 |
 | 环境核对表与租户路线 | ✅ [docs/m365-setup.md](docs/m365-setup.md) |
 | Graph 权限设计（delegated / application） | ✅ [docs/graph-permissions.md](docs/graph-permissions.md) |
 | Graph 集成说明（配置 / 重试 / 验收） | ✅ [docs/graph-integration.md](docs/graph-integration.md) |
 | SharePoint 归档说明（权限 / 分片 / 验收） | ✅ [docs/sharepoint-archive.md](docs/sharepoint-archive.md) |
 | Teams Tab 说明（本地启动 / 联调 / manifest / SSO） | ✅ [docs/teams-app.md](docs/teams-app.md) |
-| `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO | ⏸ 需 M365/Entra 租户，待补 |
+| Ticket Bot 说明（启动 / 命令 / 卡片 / 主动通知） | ✅ [docs/ticket-bot.md](docs/ticket-bot.md) |
+| Copilot 扩展模型（声明式 agent / 技能 / MCP / 连接器 / WIQD） | ✅ [docs/copilot-plugin-model.md](docs/copilot-plugin-model.md) |
+| `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
 Teams CLI 与本地 Playground：
 
@@ -240,6 +247,20 @@ npm run dev
 - 实测截图：[登录](docs/images/teams-tab-login.png)、[employee](docs/images/teams-tab-employee.png)、[admin](docs/images/teams-tab-admin.png)。
 - manifest 与侧载包：`scripts/generate-teams-icons.ps1` + `scripts/build-teams-package.ps1` → `teams-app/package/maintenance-tab.zip`。
 - 真实侧载、Teams SSO 与 Entra 配置见 [docs/teams-app.md](docs/teams-app.md)（标注「待租户」）。
+
+Ticket Bot 本地演示（Agents Playground anonymous 模式，无需租户）：
+
+```powershell
+# 终端 2：Bot（3978）
+dotnet run -c Release --project tools/TicketBot --launch-profile http
+
+# 终端 3：Playground 指向 Bot 的 /api/messages
+agentsplayground start -e http://localhost:3978/api/messages -p 56150
+```
+
+- 浏览器打开 `http://127.0.0.1:56150/`，在 Personal Chat 发 `hello`（echo）、`/help`、`/ticket 1`（工单卡片）。
+- 实测截图：[echo](docs/images/bot-playground-echo.png)、[工单卡片](docs/images/bot-playground-card.png)。
+- 启动细节、命令表、卡片字段与主动通知设计见 [docs/ticket-bot.md](docs/ticket-bot.md)；Copilot 扩展模型见 [docs/copilot-plugin-model.md](docs/copilot-plugin-model.md)。
 
 GraphDemo 最小验证载体（无租户时跑 mock 测试）：
 
