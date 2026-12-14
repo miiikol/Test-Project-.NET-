@@ -136,6 +136,13 @@ teams login --help    # --device-code
 | 40 | SSO 代码 + Entra 应用/权限文档 | ✅ 代码 | `teamsAuth.ts` 使用 `getAuthToken`；Token 校验与 SSO 登录待租户 |
 | 41 | Teams Tab 文档 + Agents Playground 定位 | ✅ | [teams-app.md](teams-app.md)：Playground 是 Bot/Agent 工具，不是 Tab 宿主 |
 | 42 | 真实 Teams 侧载 / SSO | ⏸ 待租户 | 需要 Teams 租户、Entra 应用与管理员同意 |
+| 43 | TicketBot 工程（Agents SDK：Echo / 命令解析 / 回复分发） | ✅ 本地实测 | `tools/TicketBot`，`/api/messages` :3978，Playground `hello` → `Echo: hello` |
+| 44 | `/ticket` 查询 + Adaptive Card（工单号/标题/设备/状态 + 打开工单按钮） | ✅ 本地实测 | 调 18080 真实 API；`Action.OpenUrl` 按钮可点 |
+| 45 | Agents Playground anonymous 模式实测 | ✅ | `AGENTSSDK_ALLOW_ANONYMOUS=true`；截图见 [ticket-bot.md](ticket-bot.md) |
+| 46 | 主动通知（ConversationReference + ContinueConversationAsync + 超时扫描） | ✅ 代码 + 单测 | 默认 `Proactive:Enabled=false`；真实 proactive 待租户 |
+| 47 | TicketBot 离线单测 | ✅ | `tests/TicketBot.Tests` 33/33 |
+| 48 | Copilot 扩展模型文档（声明式 agent / 技能 / MCP / 连接器 / WIQD） | ✅ | [copilot-plugin-model.md](copilot-plugin-model.md) |
+| 49 | 真实 Teams / Copilot 渠道与 proactive 推送 | ⏸ 待租户 | 需要 Bot 注册、Entra 凭据与 M365 Copilot 许可 |
 
 ## 6. 安全注意
 
