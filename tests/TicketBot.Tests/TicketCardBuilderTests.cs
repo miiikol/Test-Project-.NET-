@@ -17,7 +17,7 @@ public sealed class TicketCardBuilderTests
     [Fact]
     public void BuildJson_ContainsTicketFieldsAndOpenUrl()
     {
-        var json = TicketCardBuilder.BuildJson(Ticket, "http://localhost:18080/api/tickets/{id}");
+        var json = TicketCardBuilder.BuildJson(Ticket, "http://localhost:5173/?ticket={id}");
 
         using var document = JsonDocument.Parse(json);
         var root = document.RootElement;
@@ -38,15 +38,26 @@ public sealed class TicketCardBuilderTests
         var action = root.GetProperty("actions")[0];
         Assert.Equal("Action.OpenUrl", action.GetProperty("type").GetString());
         Assert.Equal("打开工单", action.GetProperty("title").GetString());
-        Assert.Equal("http://localhost:18080/api/tickets/4", action.GetProperty("url").GetString());
+        Assert.Equal("http://localhost:5173/?ticket=4", action.GetProperty("url").GetString());
     }
 
     [Fact]
     public void BuildAttachment_UsesAdaptiveCardContentType()
     {
-        var attachment = TicketCardBuilder.BuildAttachment(Ticket, "http://localhost:18080/api/tickets/{id}");
+        var attachment = TicketCardBuilder.BuildAttachment(Ticket, "http://localhost:5173/?ticket={id}");
 
         Assert.Equal("application/vnd.microsoft.card.adaptive", attachment.ContentType);
         Assert.NotNull(attachment.Content);
+    }
+
+    [Fact]
+    public void DefaultOptions_OpenUrlTargetsTabInsteadOfSecuredApi()
+    {
+        // 回归：按钮必须打开 Tab（可选 ?ticket=），而不是需要鉴权的 API JSON（否则点开是 401）。
+        var template = new TicketBot.Options.TicketBotOptions().TicketOpenUrlTemplate;
+
+        Assert.Contains(":5173", template);
+        Assert.Contains("?ticket={id}", template);
+        Assert.DoesNotContain("/api/tickets/", template);
     }
 }

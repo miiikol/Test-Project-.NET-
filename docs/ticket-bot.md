@@ -71,7 +71,7 @@ agentsplayground start -e http://localhost:3978/api/messages -p 56150
 | --- | --- |
 | 标题 | `工单 #<id>` + 工单标题 |
 | FactSet | 设备（`device`）、状态（`Open`→待处理 / `InProgress`→处理中 / `Closed`→已关闭）、创建时间 |
-| 按钮 | 「打开工单」`Action.OpenUrl` → `TicketOpenUrlTemplate`（默认 `http://localhost:18080/api/tickets/{id}`） |
+| 按钮 | 「打开工单」`Action.OpenUrl` → `TicketOpenUrlTemplate`（默认 `http://localhost:5173/?ticket={id}`，打开 Tab 并定位工单，避免直接打开需鉴权的 API JSON） |
 
 查询失败时返回纯文本提示：404 提示「未找到工单」，HTTP 错误提示「请确认 Maintenance.Api 已启动」。
 
@@ -108,6 +108,7 @@ agentsplayground start -e http://localhost:3978/api/messages -p 56150
 | --- | --- |
 | ![Playground echo](images/bot-playground-echo.png) | 发送 `hello`，返回 `Echo: hello`；右侧日志显示消息 202 / 回复 201 |
 | ![Playground 卡片](images/bot-playground-card.png) | 发送 `/ticket 1`，渲染工单卡片（工单 #1 / 空压机异响 / 设备 EQ-001 / 状态 待处理（Open））与「打开工单」按钮 |
+| ![Tab 定位](images/teams-tab-ticket-focus.png) | 点击卡片「打开工单」后跳转到 Tab（`?ticket=1`），自动高亮定位工单 #1 |
 
 截图由无头 Edge 实际访问 `http://127.0.0.1:56150` 并操作真实 Bot + 真实 API 生成，未使用占位数据。
 Playground 日志中的 `Microsoft 365 Agents Playground -> User Application message 202` 与
@@ -127,6 +128,6 @@ Playground 日志中的 `Microsoft 365 Agents Playground -> User Application mes
 | .NET 10 web + Microsoft.Agents.Hosting.AspNetCore，Echo Agent + /api/messages :3978 | ✅ Playground `hello` → `Echo: hello` |
 | `/help`、`/ticket 4`（或「查询工单 4」）→ 调 18080 查工单 | ✅ 解析器 + 真实 API 实测 |
 | Adaptive Card：工单号/标题/设备/状态 + 打开工单按钮（Action.OpenUrl） | ✅ Playground 渲染，按钮可点 |
-| 主动通知设计：ConversationReference + ContinueConversationAsync + 超时扫描；代码/测试 | ✅ 代码 + 33 单测；真实 proactive 待租户 |
+| 主动通知设计：ConversationReference + ContinueConversationAsync + 超时扫描；代码/测试 | ✅ 代码 + 34 单测；真实 proactive 待租户 |
 | 消息扩展 / Copilot 插件模型文档 | ✅ [copilot-plugin-model.md](copilot-plugin-model.md) |
 | README、Playground 截图、PR、追踪表；标注真实 Teams/Copilot 待租户 | ✅ 本文 + README + 追踪表 |

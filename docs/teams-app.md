@@ -143,6 +143,15 @@ export async function getTeamsSsoToken(): Promise<string> {
 
 截图由无头 Edge 实际访问 `http://localhost:5173` 并操作真实 API 生成，未使用占位数据。
 
+### 7.1 深链定位（`?ticket=`）
+
+Bot 卡片的「打开工单」按钮指向 `http://localhost:5173/?ticket={id}`。Tab 读取 `?ticket=` 参数，
+在第一页列表加载完成后**高亮并滚动定位**该工单，并提示「来自 Bot 卡片：已定位到工单 #N」。
+
+![Bot 卡片跳转定位](images/teams-tab-ticket-focus.png)
+
+> 这样点击卡片不会再打开需要鉴权的 API JSON（旧实现会返回 401）。若目标工单不在当前列表，提示「当前列表未包含工单 #N」。
+
 ## 8. Agents Playground 的定位
 
 已确认 `agentsplayground`（0.2.30）是 **Bot / Agent 调试工具**：

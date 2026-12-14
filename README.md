@@ -158,7 +158,7 @@ curl -f http://localhost:18080/health/ready
 - 测试项目：
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
-  - `tests/TicketBot.Tests`：33 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
+  - `tests/TicketBot.Tests`：34 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
 
 ```powershell
 # 本地跑测试
@@ -221,6 +221,10 @@ scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 | Teams Tab 说明（本地启动 / 联调 / manifest / SSO） | ✅ [docs/teams-app.md](docs/teams-app.md) |
 | Ticket Bot 说明（启动 / 命令 / 卡片 / 主动通知） | ✅ [docs/ticket-bot.md](docs/ticket-bot.md) |
 | Copilot 扩展模型（声明式 agent / 技能 / MCP / 连接器 / WIQD） | ✅ [docs/copilot-plugin-model.md](docs/copilot-plugin-model.md) |
+| 阶段二架构（Teams→API→Graph/SharePoint / 权限 / 安全 / Tenant Day） | ✅ [docs/stage2-architecture.md](docs/stage2-architecture.md) |
+| 阶段二验收报告与复盘 | ✅ [ACCEPTANCE_STAGE2.md](ACCEPTANCE_STAGE2.md) |
+| 演示脚本（5–8 分钟，视频待录制） | ⏸ [docs/demo-script.md](docs/demo-script.md) |
+| Power Platform：Dataverse 初稿 + PAD 桌面流规格 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
 Teams CLI 与本地 Playground：
@@ -259,7 +263,8 @@ agentsplayground start -e http://localhost:3978/api/messages -p 56150
 ```
 
 - 浏览器打开 `http://127.0.0.1:56150/`，在 Personal Chat 发 `hello`（echo）、`/help`、`/ticket 1`（工单卡片）。
-- 实测截图：[echo](docs/images/bot-playground-echo.png)、[工单卡片](docs/images/bot-playground-card.png)。
+- 卡片「打开工单」跳转到 Tab（`http://localhost:5173/?ticket={id}`）并高亮定位，避免打开需鉴权的 API JSON。
+- 实测截图：[echo](docs/images/bot-playground-echo.png)、[工单卡片](docs/images/bot-playground-card.png)、[Tab 定位](docs/images/teams-tab-ticket-focus.png)。
 - 启动细节、命令表、卡片字段与主动通知设计见 [docs/ticket-bot.md](docs/ticket-bot.md)；Copilot 扩展模型见 [docs/copilot-plugin-model.md](docs/copilot-plugin-model.md)。
 
 GraphDemo 最小验证载体（无租户时跑 mock 测试）：

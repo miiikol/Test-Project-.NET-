@@ -67,6 +67,13 @@ function readSession(): Session | null {
   }
 }
 
+/** 从 Bot 卡片「打开工单」的 ?ticket=<id> 参数读取目标工单号。 */
+function readFocusTicketId(): number | null {
+  const raw = new URLSearchParams(window.location.search).get('ticket');
+  const id = raw ? Number.parseInt(raw, 10) : Number.NaN;
+  return Number.isInteger(id) && id > 0 ? id : null;
+}
+
 function describeError(error: unknown): { title: string; detail: string } {
   if (error instanceof ApiError) {
     const hint =
@@ -90,6 +97,7 @@ function describeError(error: unknown): { title: string; detail: string } {
 export default function App() {
   const styles = useStyles();
   const [session, setSession] = useState<Session | null>(() => readSession());
+  const [focusTicketId] = useState<number | null>(() => readFocusTicketId());
 
   const handleLogin = (next: Session) => {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(next));
@@ -105,7 +113,7 @@ export default function App() {
     <FluentProvider theme={webLightTheme}>
       <div className={styles.page}>
         {session ? (
-          <Workspace session={session} onLogout={handleLogout} />
+          <Workspace session={session} onLogout={handleLogout} focusTicketId={focusTicketId} />
         ) : (
           <LoginView onLogin={handleLogin} />
         )}
@@ -239,7 +247,15 @@ function LoginView({ onLogin }: { onLogin: (session: Session) => void }) {
   );
 }
 
-function Workspace({ session, onLogout }: { session: Session; onLogout: () => void }) {
+function Workspace({
+  session,
+  onLogout,
+  focusTicketId,
+}: {
+  session: Session;
+  onLogout: () => void;
+  focusTicketId: number | null;
+}) {
   const styles = useStyles();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [total, setTotal] = useState(0);
@@ -253,6 +269,8 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => vo
   const [device, setDevice] = useState('');
   const [creating, setCreating] = useState(false);
   const [closingId, setClosingId] = useState<number | null>(null);
+  const [focusNotice, setFocusNotice] = useState<string | null>(null);
+  const focusHandled = useRef(false);
   const requestId = useRef(0);
 
   const isAdmin = session.user.role === 'Admin';
@@ -289,6 +307,21 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => vo
   useEffect(() => {
     void loadTickets(status, keyword);
   }, [loadTickets, status, keyword]);
+
+  // 从 Bot 卡片跳转过来时，定位并高亮目标工单（等第一页列表加载完成后再执行一次）。
+  useEffect(() => {
+    if (!focusTicketId || focusHandled.current || loading || tickets.length === 0) {
+      return;
+    }
+    focusHandled.current = true;
+    if (tickets.some((ticket) => ticket.id === focusTicketId)) {
+      setFocusNotice(`来自 Bot 卡片：已定位到工单 #${focusTicketId}`);
+      const row = document.getElementById(`ticket-row-${focusTicketId}`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    } else {
+      setFocusNotice(`来自 Bot 卡片：当前列表未包含工单 #${focusTicketId}`);
+    }
+  }, [focusTicketId, tickets, loading]);
 
   const createTicket = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -342,6 +375,12 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => vo
           退出
         </Button>
       </header>
+
+      {focusNotice && (
+        <MessageBar intent="info">
+          <MessageBarBody>{focusNotice}</MessageBarBody>
+        </MessageBar>
+      )}
 
       <section className={styles.toolbar}>
         <div className={styles.filters}>
@@ -446,7 +485,11 @@ function Workspace({ session, onLogout }: { session: Session; onLogout: () => vo
           </TableHeader>
           <TableBody>
             {tickets.map((ticket) => (
-              <TableRow key={ticket.id}>
+              <TableRow
+                key={ticket.id}
+                id={`ticket-row-${ticket.id}`}
+                className={ticket.id === focusTicketId ? styles.focusedRow : undefined}
+              >
                 <TableCell>{ticket.id}</TableCell>
                 <TableCell>{ticket.title}</TableCell>
                 <TableCell>{ticket.device}</TableCell>
@@ -594,5 +637,8 @@ const useStyles = makeStyles({
   },
   muted: {
     color: tokens.colorNeutralForeground3,
+  },
+  focusedRow: {
+    backgroundColor: tokens.colorBrandBackground2,
   },
 });
