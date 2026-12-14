@@ -132,6 +132,7 @@ $env:Graph__CalendarUserId = "facility@contoso.onmicrosoft.com"
 - 非法 JSON 返回 400；无 body 返回 202。
 
 > 已知限制：订阅与去重状态都只在进程内。多实例部署需要改为数据库 / 分布式缓存持久化，否则各实例会各自建订阅、各自去重。
+> 已知限制：`IGraphChangeNotificationHandler` 默认注册 `NoOpGraphChangeNotificationHandler`，webhook 只做校验与去重，业务处理（如按事件更新工单）需要替换该注册后才有实际动作。
 
 ## 7. 批量请求
 

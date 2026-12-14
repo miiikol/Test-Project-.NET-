@@ -128,6 +128,14 @@ teams login --help    # --device-code
 | 32 | Webhook fail-closed + 精确去重 | ✅ | 未配置 `WebhookClientState` 返回 503；key 含 `id` / `resourceData.id`，重复通知跳过 |
 | 33 | SharePoint 归档 HTML + PDF + 附件 | ✅ 代码 | `IArchiveDocumentRenderer` + `ITicketAttachmentProvider`，`FileCount` 动态；真实 PDF / 附件归档待租户 |
 | 34 | 已知限制记录 | ✅ 文档 | 订阅 / 去重状态仅进程内（多实例需持久化）；`TicketId` 租户侧需索引 |
+| 35 | Teams CLI 3.1.0 验证 | ✅ | `teams --version` = 3.1.0；`teams status` = Not logged in（无租户） |
+| 36 | teams-app/tab 工程（Vite + React + Fluent UI） | ✅ | `teams-app/tab`，`npm run dev` 监听 5173 |
+| 37 | 登录 + 我的工单列表（调 18080） | ✅ 本地实测 | 浏览器截图 3 张，真实 API 数据 |
+| 38 | API 联调（employee / admin / 401 / 403 / 409 / CORS） | ✅ 本地通过 | 见 [teams-app.md](teams-app.md) 第 4 节 |
+| 39 | manifest + 图标 + package.zip | ✅ | manifest v1.17；`maintenance-tab.zip` 含 3 个文件；侧载待租户 |
+| 40 | SSO 代码 + Entra 应用/权限文档 | ✅ 代码 | `teamsAuth.ts` 使用 `getAuthToken`；Token 校验与 SSO 登录待租户 |
+| 41 | Teams Tab 文档 + Agents Playground 定位 | ✅ | [teams-app.md](teams-app.md)：Playground 是 Bot/Agent 工具，不是 Tab 宿主 |
+| 42 | 真实 Teams 侧载 / SSO | ⏸ 待租户 | 需要 Teams 租户、Entra 应用与管理员同意 |
 
 ## 6. 安全注意
 

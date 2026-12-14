@@ -1,0 +1,41 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/teams/v1.17/MicrosoftTeams.schema.json",
+  "manifestVersion": "1.17",
+  "version": "1.0.0",
+  "id": "6f0f8f8e-8a3d-4c1e-9b6a-2f4d7c9e1a2b",
+  "packageName": "com.example.maintenance.tab",
+  "developer": {
+    "name": "Maintenance Learning Project",
+    "websiteUrl": "https://example.com",
+    "privacyUrl": "https://example.com/privacy",
+    "termsOfUseUrl": "https://example.com/terms"
+  },
+  "name": {
+    "short": "维修工单",
+    "full": "设备维修工单（Teams Tab）"
+  },
+  "description": {
+    "short": "在 Teams 中查询、创建与关闭设备维修工单。",
+    "full": "设备维修工单 Tab：登录后可查看工单列表、按状态筛选、创建新工单；管理员可直接关闭工单。数据来自本地 Maintenance.Api。"
+  },
+  "icons": {
+    "color": "icons/color.png",
+    "outline": "icons/outline.png"
+  },
+  "accentColor": "#0F6CBD",
+  "staticTabs": [
+    {
+      "entityId": "maintenanceTickets",
+      "name": "我的工单",
+      "contentUrl": "https://localhost:5173/",
+      "websiteUrl": "https://localhost:5173/",
+      "scopes": ["personal"]
+    }
+  ],
+  "permissions": ["identity"],
+  "validDomains": ["localhost"],
+  "webApplicationInfo": {
+    "id": "6f0f8f8e-8a3d-4c1e-9b6a-2f4d7c9e1a2b",
+    "resource": "api://6f0f8f8e-8a3d-4c1e-9b6a-2f4d7c9e1a2b"
+  }
+}

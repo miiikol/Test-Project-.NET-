@@ -5,7 +5,8 @@ namespace Maintenance.Api.SharePoint;
 
 /// <summary>
 /// 默认渲染器：HTML 记录 + 单页 PDF 记录。
-/// PDF 使用内置 Helvetica 生成最小合法文件，非 ASCII 字符替换为 ?，真实排版可后续替换。
+/// PDF 使用内置 Helvetica 生成最小合法文件，仅支持 ASCII，中文会被替换为 ?；
+/// 真实中文 PDF 需要嵌入 Unicode 字体（如 Noto Sans SC）或引入第三方 PDF 库，属于待租户/后续增强项。
 /// </summary>
 public sealed class SimpleArchiveDocumentRenderer : IArchiveDocumentRenderer
 {
@@ -46,6 +47,7 @@ public sealed class SimpleArchiveDocumentRenderer : IArchiveDocumentRenderer
             $"Closed by: {ToAscii(document.ClosedBy)}",
             $"Closed at: {document.ClosedAt:yyyy-MM-dd HH:mm:ss} UTC",
             $"Files: {document.FileCount}",
+            "Note: non-ASCII text is shown as '?' (Unicode font pending)",
         };
 
         return SimplePdf.Create(lines);

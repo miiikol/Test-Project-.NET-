@@ -492,3 +492,8 @@ efbundle*
 # Test and CI artifacts
 TestResults/
 publish/
+
+# Teams Tab build output
+teams-app/tab/dist/
+teams-app/package/
+*.tsbuildinfo

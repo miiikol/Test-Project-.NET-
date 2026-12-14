@@ -166,3 +166,5 @@ PnP 简介：
 - **403**：检查 `Sites.Selected` 是否已授予到具体站点，以及应用是否管理员同意。
 - **文件名冲突**：上传会话使用 `@microsoft.graph.conflictBehavior=replace`，重复执行会覆盖同名 HTML / PDF / 附件。
 - **多实例部署**：订阅、去重状态都在进程内，多实例需改为持久化或分布式缓存；`TicketId` 在租户侧务必建索引列，否则幂等过滤会失败。
+- **PDF 中文变 `?`**：默认 `SimpleArchiveDocumentRenderer` 只嵌入 Helvetica（ASCII），真实中文 PDF 需要 Unicode 字体或 PDF 库；启动时会打 Warning 提示。
+- **归档没有附件**：`ITicketAttachmentProvider` 默认 `NoOpTicketAttachmentProvider` 返回空集合，接入真实附件存储后替换注册即可。

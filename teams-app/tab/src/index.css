@@ -1,0 +1,22 @@
+:root {
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: 'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
+  background:
+    radial-gradient(circle at 12% 8%, #dbeafe 0%, transparent 42%),
+    radial-gradient(circle at 88% 0%, #ede9fe 0%, transparent 38%),
+    #f5f6f8;
+}
