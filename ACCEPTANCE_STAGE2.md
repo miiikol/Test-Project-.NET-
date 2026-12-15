@@ -14,7 +14,7 @@
 | 客户端 | Teams Tab（React + Fluent UI）、Ticket Bot（Agents SDK） | 浏览器本地预览，非真实 Teams 宿主 |
 | 服务端 | Maintenance.Api（Minimal API + EF Core） | SQLite 本地库 |
 | 微软集成 | Graph 邮件/日历/订阅/webhook、SharePoint 归档 | mock / NoOp 降级，未真实调用 |
-| 平台 | Power Platform（Dataverse / PAD） | 仅设计初稿与桌面流规格 |
+| 平台 | Power Platform（Dataverse / PAD） | Dataverse 设计初稿；PAD 脚本版日报流已跑通 |
 
 ## 2. 逐项验收
 
@@ -25,7 +25,7 @@
 | 3 | 写 `docs/stage2-architecture.md`（Teams→API→Graph/SharePoint、权限、安全、Tenant Day） | ✅ | [stage2-architecture.md](docs/stage2-architecture.md) |
 | 4 | 录 5–8 分钟演示视频（真实本地 + mock 标注） | ⏸ 待录制 | 分镜与旁白见 [demo-script.md](docs/demo-script.md)；需本机图形界面录制 |
 | 5 | 阶段二验收报告 + 复盘 + 追踪表 Week7–12；可选 tag | ✅ | 本文 + [m365-setup.md](docs/m365-setup.md) 追踪表；tag `v0.2-stage2-code` |
-| 6 | Day 6：PAD 读 CSV → 日报；PL-900 模块 1；Dataverse 初稿 | 🟡 部分 | Dataverse 初稿 + 桌面流规格 + 样例 CSV/预期输出 ✅；PAD 安装与运行待本机 GUI |
+| 6 | Day 6：PAD 读 CSV → 日报；PL-900 模块 1；Dataverse 初稿 | ✅（PAD 部分） | Dataverse 初稿 + 样例 CSV/预期输出 ✅；**PAD 已跑通**：桌面流「无标题」（建议重命名 `TicketDailyReport_PowerShell`）运行 PowerShell 脚本生成日报，截图 `docs/images/pad-flow-working.png`；PL-900 仍待完成 |
 
 ## 3. 验收证据
 
@@ -95,7 +95,8 @@ teams-app/package/maintenance-tab.zip
 
 - Bot 会话引用与超时去重仍是进程内存储，生产需持久化。
 - 演示视频尚未录制，需在本机图形界面完成并回填。
-- PAD 桌面流仅到规格层，尚未在真机运行。
+- PAD 旧手工 21 步草稿流顺序有误（计数变量在筛选之前）未跑通；最终采用 **PAD 运行 PowerShell 脚本** 的稳定版已跑通（`docs/images/pad-flow-working.png`），原生动作版仍可作后续练习。
+- PL-900 模块 1 尚未完成；演示视频仍待录制。
 - Copilot 插件模型已文档化，实际接入待租户。
 
 ## 5. Week 7–12 里程碑（回溯整理）
@@ -106,7 +107,7 @@ teams-app/package/maintenance-tab.zip
 | Week 8 | Bot + Adaptive Cards：Echo / 查询 / 卡片 | ✅ | PR #11；`tools/TicketBot`、`docs/ticket-bot.md` |
 | Week 9 | 卡片跳转修复 + 三件套 E2E + 重打包 | ✅ | 本轮；`?ticket=` + 回归测试 + 截图 |
 | Week 10 | 阶段二架构与验收文档 | ✅ | `docs/stage2-architecture.md`、本文 |
-| Week 11 | Power Platform 起步：Dataverse 初稿 + PAD 规格 | 🟡 | `docs/powerplatform-data-model.md`、样例 CSV；PAD 运行待本机 |
+| Week 11 | Power Platform 起步：Dataverse 初稿 + PAD | ✅ | `docs/powerplatform-data-model.md`、样例 CSV；PAD 脚本版日报流已跑通 |
 | Week 12 | 阶段二复盘 + 打 tag + 阶段三规划 | ✅ | `v0.2-stage2-code`；下一阶段规划见第 6 节 |
 
 ## 6. 下一阶段（阶段三）候选
@@ -115,4 +116,4 @@ teams-app/package/maintenance-tab.zip
 2. **持久化**：Bot 会话引用 / 超时去重 / 订阅状态迁到 SQL 或 Redis。
 3. **中文 PDF**：引入 Unicode 字体库，替换 `?` 占位。
 4. **演示视频**：按脚本录制并回填。
-5. **Power Platform**：本机跑通 PAD 日报流；Dataverse 表落地并与 API 同步。
+5. **Power Platform**：PAD 脚本版日报流已跑通；可选用原生 PAD 动作再实现一版；Dataverse 表落地并与 API 同步。

@@ -149,6 +149,13 @@ teams login --help    # --device-code
 | 53 | 演示视频（5–8 分钟） | ⏸ 待录制 | 分镜与旁白 [demo-script.md](demo-script.md)；需本机图形界面录制 |
 | 54 | 阶段二验收报告 + 复盘 + Week7–12 + tag | ✅ | [ACCEPTANCE_STAGE2.md](../ACCEPTANCE_STAGE2.md)；tag `v0.2-stage2-code` |
 | 55 | Power Platform：Dataverse 初稿 + PAD 桌面流规格 | 🟡 规格完成 | [powerplatform-data-model.md](powerplatform-data-model.md) + 样例 CSV；PAD 运行待本机 GUI |
+| 56 | Power Platform 全景 / 许可分级 / 环境与 ALM / 到期应对 | ✅ 文档 | [powerplatform-fundamentals.md](powerplatform-fundamentals.md) |
+| 57 | Dataverse 四表模型 v2（`mnt_` 前缀 / 6 关系 / 4 业务规则 / 安全角色矩阵 / 审计） | ✅ 设计 | 云端落地待租户；见 [powerplatform-data-model.md](powerplatform-data-model.md) |
+| 58 | PAD 脚本版日报（读 CSV → 日报） | ✅ 本地实测 | `samples/powerplatform/generate-daily-report.ps1` → 6/2/2/2/3/5；截图 `docs/images/pad-flow-working.png` |
+| 59 | PAD 原生动作版 `TicketDailyReport_Native` | ⏸ 待本机 GUI | 修复蓝图已写入数据模型文档；需 GUI 重命名/拖拽/运行/截图 |
+| 60 | PL-900 模块 1–2 笔记 + 20 题自测 | ✅ | [pl-900-notes.md](pl-900-notes.md) |
+| 61 | 学习进度追踪表 Week1–13 | ✅ | Desktop 工作区 `学习进度追踪表.xlsx`（状态/学时/日期） |
+| 62 | 真实云端 Dataverse / 试用环境 | ⏸ 待租户 | 2026-11-15 起 Developer Plan / Dataverse for Teams 不再新建 |
 
 ## 6. 安全注意
 

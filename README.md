@@ -224,7 +224,9 @@ scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 | 阶段二架构（Teams→API→Graph/SharePoint / 权限 / 安全 / Tenant Day） | ✅ [docs/stage2-architecture.md](docs/stage2-architecture.md) |
 | 阶段二验收报告与复盘 | ✅ [ACCEPTANCE_STAGE2.md](ACCEPTANCE_STAGE2.md) |
 | 演示脚本（5–8 分钟，视频待录制） | ⏸ [docs/demo-script.md](docs/demo-script.md) |
-| Power Platform：Dataverse 初稿 + PAD 桌面流规格 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md) |
+| Power Platform 全景 / 许可 / 环境 / ALM | ✅ [docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md) |
+| Dataverse 四表模型 v2 + PAD 桌面流 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)（设计稿；PAD 脚本版实测，原生版待本机 GUI） |
+| PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
 Teams CLI 与本地 Playground：
@@ -321,6 +323,20 @@ $env:SharePoint__ListName = "TicketArchives"
 - 同一 TicketId 已归档时跳过；重复关闭返回 409，不重复归档。
 - 归档失败只记 Warning，不影响关闭结果。
 - 权限（`Sites.Selected`）、分片规则与验收步骤见 [docs/sharepoint-archive.md](docs/sharepoint-archive.md)。
+
+## Power Platform（本地轨，无租户）
+
+当前无 M365 租户，且 Developer Plan / Dataverse for Teams 自 2026-11-15 起不再新建环境，因此本部分走「设计 + 本地 PAD + PL-900」：
+
+- Power Platform 全景、许可分级、环境与 ALM、到期应对：[docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md)
+- Dataverse 四表模型 v2（`mnt_Ticket` / `mnt_TicketHistory` / `mnt_User` / `mnt_Approval`，关系 / 业务规则 / 安全角色 / 审计）+ PAD 桌面流：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)
+- PL-900 模块 1–2 笔记与 20 题自测：[docs/pl-900-notes.md](docs/pl-900-notes.md)
+- PAD 日报（脚本版已本地实测，输出 6 / 2 / 2 / 2 / 3 / 5）：
+  - 样例输入：[samples/powerplatform/tickets.csv](samples/powerplatform/tickets.csv)
+  - 生成脚本：[samples/powerplatform/generate-daily-report.ps1](samples/powerplatform/generate-daily-report.ps1) → [daily-report-2026-12-13.md](daily-report-2026-12-13.md)
+  - 截图：[docs/images/pad-flow-working.png](docs/images/pad-flow-working.png)
+- 原生 PAD 动作版（`TicketDailyReport_Native`）修复蓝图已写入数据模型文档；重命名/拖拽/运行/截图需本机 PAD GUI 完成，未伪造 `pad-flow-native.png`。
+- 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
 
 ## 部署
 
