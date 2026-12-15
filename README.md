@@ -225,7 +225,7 @@ scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 | 阶段二验收报告与复盘 | ✅ [ACCEPTANCE_STAGE2.md](ACCEPTANCE_STAGE2.md) |
 | 演示脚本（5–8 分钟，视频待录制） | ⏸ [docs/demo-script.md](docs/demo-script.md) |
 | Power Platform 全景 / 许可 / 环境 / ALM | ✅ [docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md) |
-| Dataverse 四表模型 v2 + PAD 桌面流 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)（设计稿；PAD 脚本版实测，原生版待本机 GUI） |
+| Dataverse 四表模型 v2 + PAD 桌面流 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)（设计稿；PAD 脚本版与原生动作版均已本机实测） |
 | PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
@@ -331,11 +331,10 @@ $env:SharePoint__ListName = "TicketArchives"
 - Power Platform 全景、许可分级、环境与 ALM、到期应对：[docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md)
 - Dataverse 四表模型 v2（`mnt_Ticket` / `mnt_TicketHistory` / `mnt_User` / `mnt_Approval`，关系 / 业务规则 / 安全角色 / 审计）+ PAD 桌面流：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)
 - PL-900 模块 1–2 笔记与 20 题自测：[docs/pl-900-notes.md](docs/pl-900-notes.md)
-- PAD 日报（脚本版已本地实测，输出 6 / 2 / 2 / 2 / 3 / 5）：
+- PAD 日报（两个版本均已本机实测，输出 6 / 2 / 2 / 2 / 3 / 5）：
   - 样例输入：[samples/powerplatform/tickets.csv](samples/powerplatform/tickets.csv)
-  - 生成脚本：[samples/powerplatform/generate-daily-report.ps1](samples/powerplatform/generate-daily-report.ps1) → [daily-report-2026-12-13.md](daily-report-2026-12-13.md)
-  - 截图：[docs/images/pad-flow-working.png](docs/images/pad-flow-working.png)
-- 原生 PAD 动作版（`TicketDailyReport_Native`）修复蓝图已写入数据模型文档；重命名/拖拽/运行/截图需本机 PAD GUI 完成，未伪造 `pad-flow-native.png`。
+  - 脚本版：[samples/powerplatform/generate-daily-report.ps1](samples/powerplatform/generate-daily-report.ps1) → [daily-report-2026-12-13.md](daily-report-2026-12-13.md)；截图 [docs/images/pad-flow-working.png](docs/images/pad-flow-working.png)
+  - 原生动作版：流 `TicketDailyReport`（34 动作，筛选后计数 + For each + 两个 Switch + 追加写明细），已清断点并运行成功；截图 [docs/images/pad-flow-native.png](docs/images/pad-flow-native.png)
 - 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
 
 ## 部署
