@@ -1,7 +1,7 @@
 # Power Platform：Dataverse 四表模型 v2 + PAD 桌面流（读 CSV → 生成日报）
 
 > 边界：2026-12-15 无 M365/Entra 租户，无法创建标准试用环境或 Dataverse（见 [powerplatform-fundamentals.md](powerplatform-fundamentals.md)）。
-> 本文的 Dataverse 模型是**设计稿 v2（待租户落地）**；PAD 部分为**本机真实跑通**（脚本版）与**原生动作版修复蓝图（待本机 GUI 应用）**。
+> 本文的 Dataverse 模型是**设计稿 v2（待租户落地）**；PAD 部分为**本机真实跑通**（脚本版与原生动作版均已运行成功）。
 > 不伪造云端环境或未执行的运行结果。
 
 ## 1. Dataverse 四表模型 v2（设计稿，待租户落地）
@@ -164,7 +164,7 @@ erDiagram
 
 ### 3.1 脚本版（已跑通，保留）
 
-- 流：`TicketDailyReport_PowerShell`（PAD 动作：运行 PowerShell 脚本）。
+- 流：`无标题`（建议重命名 `TicketDailyReport_PowerShell`；PAD 动作：运行 PowerShell 脚本）。
 - 脚本：`samples/powerplatform/generate-daily-report.ps1`。
 - 运行输出（2026-12-15 复跑）：
 
@@ -174,38 +174,27 @@ erDiagram
   ```
 
 - 截图：`docs/images/pad-flow-working.png`。
-- 结论：PAD 做编排 + PowerShell 做 CSV 计算，1 个动作，适合交付/维护。（注：脚本版原先的 `无标题` 流已重命名为 `TicketDailyReport_PowerShell`。）
+- 结论：PAD 做编排 + PowerShell 做 CSV 计算，1 个动作，适合交付/维护。
 
-### 3.2 原生动作版（修复蓝图；需在本机 PAD GUI 应用并截图）
+### 3.2 原生动作版（已完成并跑通）
 
-> 旧流 `TicketDailyReport` 是手工拖拽的 21 步草稿，存在三个问题：**计数变量在筛选之前**、**6 个调试「显示消息」**、
-> **缺少 For each 明细与追加写**。修复后在 PAD 里重命名为 `TicketDailyReport_Native`，保留脚本版。
-> 说明：PAD 的流编辑/重命名/截图只能在图形界面完成（底层是编码包，不手改），本仓库不伪造原生版运行截图。
+> 2026-12-15：直接在本机 `TicketDailyReport` 上修复完成，**已清除断点、保存并运行成功**；输出与 2.4 节一致：6/2/2/2/3/5 + 6 行明细（中文状态与优先级）。截图：`docs/images/pad-flow-native.png`。
 
-修复步骤（对应 WEEK13_GUIDE §5.2）：
+最终结构（详见 `PAD_DAILY_REPORT_GUIDE.md` 第 10 节）：
 
-1. **重命名**：控制台 → 桌面流 `TicketDailyReport` → 重命名 `TicketDailyReport_Native`。
-2. **删调试消息**：删除 10/12/14/16/18/20 的「显示消息」，只保留结尾一个汇总提示。
-3. **删除并重建计数变量**（必须在 6 个「筛选数据表」之后）：
-   - `%NewToday.RowsCount%` → `NewCount`（6）
-   - `%NewOpen.RowsCount%` → `OpenCount`（2）
-   - `%NewInProgress.RowsCount%` → `InProgressCount`（2）
-   - `%NewClosed.RowsCount%` → `ClosedNewCount`（2）
-   - `%ClosedOnDate.RowsCount%` → `ClosedDateCount`（3）
-   - `%Unclosed.RowsCount%` → `UnclosedCount`（5）
-   - 若 `RowsCount` 不识别：用「将数据表列检索到列表中」取 `status` 列，再 `%List.Count%`。
-4. **写汇总**（路径 `D:\work\dotnet-m365-learning\daily-report-2026-12-13.md`，UTF-8）：
-   - 第 1 个「将文本写入文件」：覆盖写入标题 + 6 个汇总数字 + 空行 + `## 当日新建明细` + 表头/分隔行；
-   - 后续写入全部选 **追加内容**。
-5. **明细循环**：
-   - 「对于每个」迭代 `%NewToday%`，当前项 `CurrentTicket`；
-   - 循环体内用 **Switch** 处理 `%CurrentTicket['status']%`：Open→待处理、InProgress→处理中、Closed→已关闭 → `StatusLabel`；
-   - Priority 同理：High→高、Medium→中、Low→低 → `PriorityLabel`；
-   - 追加写一行：`| %CurrentTicket['ticketId']% | %CurrentTicket['title']% | %CurrentTicket['device']% | %StatusLabel% | %PriorityLabel% |`；
-   - 循环外「显示消息」："日报已生成"。
-6. **验收**：输出与 3.1 一致（6/2/2/2/3/5 + 6 行明细）；截图存 `docs/images/pad-flow-native.png`。
+1. 从 CSV 文件读取 → `CsvTable`；
+2. 设置 `ReportDate = 2026-12-13`；
+3. 6 个「筛选数据表」：`NewToday`、`NewOpen`、`NewInProgress`、`NewClosed`、`ClosedOnDate`、`Unclosed`；
+4. 6 个「设置变量」计数（全部放在筛选之后）；
+5. 「将文本写入文件」覆盖写汇总 + 表头；
+6. 「对于每个」`%NewToday%`，当前项 `CurrentTicket`：
+   - Switch `%CurrentTicket['status']%`：Case `Open`→待处理，Case `InProgress`→处理中，Default→已关闭；
+   - Switch `%CurrentTicket['priority']%`：Case `High`→高，Case `Medium`→中，Default→低；
+   - 「将文本写入文件」追加明细行，UTF-8；
+7. 循环结束。
 
-> 状态：**待本机 GUI 操作**（重命名 + 拖拽 + 运行 + 截图）。脚本版已保底，原生版可按上面步骤在 PAD 中补齐。
+> 说明：PAD 的流编辑/运行只能在图形界面完成（底层是云端编码包，不手改）。本次由 AI 直接操作 PAD 界面完成并验证；源码级只有脚本和文档进 Git。
+> 注意：原流上的断点已通过 Debug → 删除所有断点清空；若运行停在某一步，先检查是否命中断点。
 
 ## 4. PL-900
 

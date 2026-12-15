@@ -25,7 +25,7 @@
 | 3 | 写 `docs/stage2-architecture.md`（Teams→API→Graph/SharePoint、权限、安全、Tenant Day） | ✅ | [stage2-architecture.md](docs/stage2-architecture.md) |
 | 4 | 录 5–8 分钟演示视频（真实本地 + mock 标注） | ⏸ 待录制 | 分镜与旁白见 [demo-script.md](docs/demo-script.md)；需本机图形界面录制 |
 | 5 | 阶段二验收报告 + 复盘 + 追踪表 Week7–12；可选 tag | ✅ | 本文 + [m365-setup.md](docs/m365-setup.md) 追踪表；tag `v0.2-stage2-code` |
-| 6 | Day 6：PAD 读 CSV → 日报；PL-900 模块 1；Dataverse 初稿 | ✅（PAD 部分） | Dataverse 初稿 + 样例 CSV/预期输出 ✅；**PAD 已跑通**：桌面流「无标题」（建议重命名 `TicketDailyReport_PowerShell`）运行 PowerShell 脚本生成日报，截图 `docs/images/pad-flow-working.png`；PL-900 仍待完成 |
+| 6 | Day 6：PAD 读 CSV → 日报；PL-900 模块 1；Dataverse 初稿 | ✅（PAD 部分） | Dataverse 初稿 + 样例 CSV/预期输出 ✅；**PAD 两个版本都跑通**：原生 `TicketDailyReport`（34 动作，截图 `docs/images/pad-flow-native.png`）与脚本版「无标题」（截图 `docs/images/pad-flow-working.png`）；PL-900 仍待完成 |
 
 ## 3. 验收证据
 
@@ -95,7 +95,7 @@ teams-app/package/maintenance-tab.zip
 
 - Bot 会话引用与超时去重仍是进程内存储，生产需持久化。
 - 演示视频尚未录制，需在本机图形界面完成并回填。
-- PAD 旧手工 21 步草稿流顺序有误（计数变量在筛选之前）未跑通；最终采用 **PAD 运行 PowerShell 脚本** 的稳定版已跑通（`docs/images/pad-flow-working.png`），原生动作版仍可作后续练习。
+- PAD 已跑通两版：原生 `TicketDailyReport`（修复计数顺序、补 For each/两个 Switch/明细写，已清断点并运行正确，截图 `docs/images/pad-flow-native.png`）与脚本版「无标题」（截图 `docs/images/pad-flow-working.png`）；可继续按 Week13 做原生版整理。
 - PL-900 模块 1 尚未完成；演示视频仍待录制。
 - Copilot 插件模型已文档化，实际接入待租户。
 
