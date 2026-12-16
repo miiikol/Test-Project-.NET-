@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.RateLimiting;
 using OpsDesk.Api.Contracts;
 using OpsDesk.Api.Services;
 
@@ -9,7 +10,8 @@ public static class AuthEndpoints
     {
         var group = app.MapGroup("/api/auth");
 
-        group.MapPost("/login", LoginAsync).AllowAnonymous();
+        // Week22：登录按 IP 限流（策略名与 Program.cs 中 AddPolicy("login") 对应）。
+        group.MapPost("/login", LoginAsync).AllowAnonymous().RequireRateLimiting("login");
     }
 
     private static async Task<IResult> LoginAsync(

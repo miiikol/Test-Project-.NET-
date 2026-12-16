@@ -1,11 +1,13 @@
 using System.Text;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using OpsDesk.Api.Api;
 using OpsDesk.Api.Data;
 using OpsDesk.Api.Security;
 using OpsDesk.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.OpenApi;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -81,7 +83,41 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
 builder.Services.AddAuthorization();
 
+// Week22 安全边界：登录按 IP 固定窗口限流（5 次/分钟），超限返回 429 ProblemDetails（code=rate_limited）。
+// 本地单机演示足够；生产多实例/反向代理场景需改为分布式限流并配置可信代理头。
+const string LoginRateLimitPolicy = "login";
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(LoginRateLimitPolicy, httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true
+            }));
+    options.OnRejected = async (context, ct) =>
+    {
+        context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+        if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+        {
+            context.HttpContext.Response.Headers.RetryAfter = ((int)retryAfter.TotalSeconds).ToString();
+        }
+
+        await Results.Problem(
+                title: "Too Many Requests",
+                detail: "登录请求过于频繁，请稍后再试",
+                statusCode: StatusCodes.Status429TooManyRequests,
+                extensions: new Dictionary<string, object?> { ["code"] = "rate_limited" })
+            .ExecuteAsync(context.HttpContext);
+    };
+});
+
 // Week20：OpenAPI + Scalar（本地/演示用；JWT Bearer 安全方案写入文档，便于 /scalar/v1 手动输入 token）。
+// Week22：仅当 OpenApi__Enabled=true 或环境为 Development（默认开启）时才映射端点，Production 默认关闭。
 builder.Services.AddOpenApi(options =>
 {
     options.AddDocumentTransformer((document, context, ct) =>
@@ -113,16 +149,31 @@ builder.Services.AddOpenApi(options =>
     });
 });
 
+// Week22 安全边界：演示账号只在 Development（默认）或显式 Seed__DemoUsers=true 时写入；
+// Production 默认不创建任何演示账号，需由部署方以显式开关或后续初始化流程提供账号。
+var seedDemoUsers = builder.Configuration.GetValue("Seed:DemoUsers", builder.Environment.IsDevelopment());
+// Week22 安全边界：OpenAPI/Scalar 文档默认仅在 Development 开启，Production 默认不暴露。
+var openApiEnabled = builder.Configuration.GetValue("OpenApi:Enabled", builder.Environment.IsDevelopment());
+
 var app = builder.Build();
 
-// 原型启动即执行 EF Core 迁移（Database.Migrate）并写入幂等种子；无云端依赖。
-// 生产环境应由发布/DBA 流程单独执行迁移，不在应用启动时自动跑。
+// 启动即执行 EF Core 迁移（Database.Migrate）；种子是否写入由 seedDemoUsers 决定（见上）。
+// 生产环境应由发布/DBA 流程单独评估迁移执行方式。
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<DataverseDbContext>();
     db.Database.Migrate();
-    PrototypeSeeder.Seed(db);
+    if (seedDemoUsers)
+    {
+        PrototypeSeeder.Seed(db);
+    }
 }
+
+// Week22：启动日志显式说明两项安全开关状态，便于容器/生产环境排查（不输出任何密钥或口令）。
+app.Logger.LogInformation(
+    "OpsDesk 安全开关：Seed:DemoUsers={SeedDemoUsers}（演示种子仅在 Development 默认开启），OpenApi:Enabled={OpenApiEnabled}（OpenAPI/Scalar 仅在 Development 默认开启）",
+    seedDemoUsers,
+    openApiEnabled);
 
 // 统一把业务规则异常映射为 ProblemDetails（400/403/404/409）。
 app.Use(async (context, next) =>
@@ -166,12 +217,17 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/", () => Results.Redirect("/demo.html"));
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "OpsDesk" }));
-app.MapOpenApi();
-app.MapScalarApiReference();
+if (openApiEnabled)
+{
+    app.MapOpenApi();
+    app.MapScalarApiReference();
+}
+
 app.MapAuthEndpoints();
 app.MapDataverseEndpoints();
 app.MapExportEndpoints();
