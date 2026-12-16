@@ -33,6 +33,7 @@ public sealed class DataverseDbContext(DbContextOptions<DataverseDbContext> opti
         ticket.Property(t => t.TicketNumber).HasColumnName("mnt_TicketNumber").IsRequired();
         ticket.Property(t => t.Title).HasColumnName("mnt_Title").IsRequired().HasMaxLength(100);
         ticket.Property(t => t.Device).HasColumnName("mnt_Device").IsRequired().HasMaxLength(50);
+        ticket.Property(t => t.Department).HasColumnName("mnt_Department").IsRequired().HasMaxLength(100);
         ticket.Property(t => t.Status).HasColumnName("mnt_Status").HasConversion<string>().IsRequired().HasMaxLength(20);
         ticket.Property(t => t.Priority).HasColumnName("mnt_Priority").HasConversion<string>().IsRequired().HasMaxLength(20);
         ticket.Property(t => t.RequesterId).HasColumnName("mnt_RequesterId");

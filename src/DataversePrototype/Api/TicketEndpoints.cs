@@ -96,5 +96,15 @@ public static class TicketEndpoints
             var actor = DemoUserFilter.GetActor(http);
             return Results.Ok(await service.DecideApprovalAsync(actor.Id, id, request, ct));
         });
+
+        api.MapPost("/tickets/{id:guid}/approvals/resubmit", async (
+            HttpContext http,
+            TicketService service,
+            Guid id,
+            CancellationToken ct) =>
+        {
+            var actor = DemoUserFilter.GetActor(http);
+            return Results.Ok(await service.ResubmitApprovalAsync(actor.Id, id, ct));
+        });
     }
 }

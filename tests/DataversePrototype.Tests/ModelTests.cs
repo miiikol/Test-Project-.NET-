@@ -60,9 +60,18 @@ public sealed class ModelTests
         Assert.Equal(UserRole.Engineer, users.Single(u => u.EmployeeNo == "engineer").Role);
         Assert.Equal(UserRole.Employee, users.Single(u => u.EmployeeNo == "employee").Role);
 
+        // v2.1 部门（BU 近似）：employee 在 Production，engineer/admin 在 Facility。
+        Assert.Equal("Production", users.Single(u => u.EmployeeNo == "employee").Department);
+        Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "engineer").Department);
+        Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "admin").Department);
+
         var tickets = db.Tickets.AsNoTracking().OrderBy(t => t.TicketNumber).ToList();
         Assert.Equal(8, tickets.Count);
         Assert.Equal(Enumerable.Range(1, 8), tickets.Select(t => t.TicketNumber));
+
+        // v2.1：工单归属部门在创建时取报修人部门，后续报修人部门变化不影响工单部门。
+        var departmentByUser = users.ToDictionary(u => u.Id, u => u.Department);
+        Assert.All(tickets, t => Assert.Equal(departmentByUser[t.RequesterId], t.Department));
 
         // High + Open：#1、#5、#7 需要审批，各有 1 条 Pending 记录。
         var approvalRequired = tickets.Where(t => t.ApprovalRequired).Select(t => t.TicketNumber).ToArray();

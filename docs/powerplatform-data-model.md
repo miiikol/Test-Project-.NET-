@@ -13,7 +13,7 @@
 
 | 表（逻辑名） | 用途 | 关键列 |
 | --- | --- | --- |
-| `mnt_Ticket` | 工单主表 | `mnt_TicketNumber`（自动编号/文本）、`mnt_Title`、`mnt_Device`、`mnt_Status`（Choice: Open/InProgress/Closed）、`mnt_Priority`（Choice: High/Medium/Low）、`mnt_Requester`（Lookup→mnt_User）、`mnt_Assignee`（Lookup→mnt_User）、`mnt_CreatedAt`、`mnt_ClosedAt`、`mnt_ApprovalRequired`（Yes/No） |
+| `mnt_Ticket` | 工单主表 | `mnt_TicketNumber`（自动编号/文本）、`mnt_Title`、`mnt_Device`、`mnt_Department`（v2.1：工单归属部门，创建时取报修人部门）、`mnt_Status`（Choice: Open/InProgress/Closed）、`mnt_Priority`（Choice: High/Medium/Low）、`mnt_Requester`（Lookup→mnt_User）、`mnt_Assignee`（Lookup→mnt_User）、`mnt_CreatedAt`、`mnt_ClosedAt`、`mnt_ApprovalRequired`（Yes/No） |
 | `mnt_TicketHistory` | 工单变更历史 | `mnt_Ticket`（Lookup→mnt_Ticket）、`mnt_Action`（Choice: Created/Assigned/StatusChanged/Commented/Closed）、`mnt_ChangedBy`（Lookup→mnt_User）、`mnt_ChangedAt`、`mnt_Note` |
 | `mnt_User` | 员工/工程师/管理员 | `mnt_EmployeeNo`（文本/自动编号）、`mnt_Name`、`mnt_Email`、`mnt_Role`（Choice: Employee/Engineer/Admin）、`mnt_Department`（Choice 或文本） |
 | `mnt_Approval` | 审批记录 | `mnt_Ticket`（Lookup→mnt_Ticket）、`mnt_Approver`（Lookup→mnt_User）、`mnt_Decision`（Choice: Pending/Approved/Rejected）、`mnt_Comment`、`mnt_DecidedAt` |
@@ -28,7 +28,7 @@
 | `mnt_Priority` | `High` / `Medium` / `Low` | 高 / 中 / 低 |
 | `mnt_Action` | `Created` / `Assigned` / `StatusChanged` / `Commented` / `Closed` | 创建 / 指派 / 状态变更 / 备注 / 关闭 |
 | `mnt_Role` | `Employee` / `Engineer` / `Admin` | 员工 / 工程师 / 管理员 |
-| `mnt_Decision` | `Pending` / `Approved` / `Rejected` | 待审批 / 通过 / 驳回 |
+| `mnt_Decision` | `Pending` / `Approved` / `Rejected`（v2.1 原型扩展 `Cancelled`） | 待审批 / 通过 / 驳回（v2.1：High 降级取消待审批） |
 
 ### 1.3 关系与级联
 
@@ -116,6 +116,17 @@ erDiagram
 3. **Closed 后不准编辑靠业务规则还是安全角色？** 字段锁定用业务规则（BR-01）；权限边界用安全角色；两者配合。
 4. **托管解决方案里业务规则改错怎么回滚？** 通过解决方案层（Solution Layer）删除上层托管层并发布上一版本，
    或在开发环境修正后重新导出托管 solution 升级。
+
+### 1.9 v2.1 原型补充规则（本地原型已验证）
+
+> 以下规则在本地原型 `src/DataversePrototype` 落地并经 51 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
+
+1. **部门 / BU 记录范围一致**：`mnt_Ticket` 增加 `mnt_Department`（创建时取报修人部门，避免换报修人后范围漂移）。`Employee` 只看自己创建的工单；`Engineer` 只看**本部门**（按工单 `mnt_Department`）且状态为 `Open` / `InProgress` 的工单；`Admin` 看全部。
+   列表、详情、历史、审批查询与更新/分配/状态流转等写操作使用同一范围判定（越权返回 403）。
+2. **字段级权限**：`Employee` 只能修改自己**未关闭**工单的 `mnt_Title` / `mnt_Device`；修改 `mnt_Priority` → 403；已关闭工单修改仍按 BR-01 返回 409。
+3. **审批 ↔ 关闭联动**：`ApprovalRequired = true`（High + Open）的工单，最新审批为 `Pending` / `Rejected` 时禁止关闭（409）；只有 `Approved` 才能关闭。`Admin` 可对最新为 `Rejected` 的审批**重新发起审批**（生成新的 `Pending` 记录并写历史）。
+4. **High 降级取消审批**：`Admin` 把 `High` 降为 `Medium` / `Low` 时，清空 `ApprovalRequired`、把 `Pending` 审批置为 `Cancelled`（写 `DecidedAt`）并写入历史；之后该工单按普通工单直接关闭。
+5. **Choice 扩展**：`mnt_Decision` 增加 `Cancelled`（仅由降级取消产生，审批接口不接受手工传入）。
 
 ## 2. PAD 桌面流：读 CSV → 生成日报
 

@@ -57,11 +57,12 @@ public sealed class TicketServiceTests
     public async Task Update_PriorityToHigh_OnOpenTicket_TriggersApproval()
     {
         using var test = new TestDb();
-        var employee = test.User("employee");
-        var created = await test.Service.CreateAsync(employee.Id, new CreateTicketRequest("照明闪烁", "LT-09", TicketPriority.Low));
+        var engineer = test.User("engineer");
+        var created = await test.Service.CreateAsync(
+            engineer.Id, new CreateTicketRequest("照明闪烁", "LT-09", TicketPriority.Low));
         Assert.False(created.Ticket.ApprovalRequired);
 
-        var updated = await test.Service.UpdateAsync(employee.Id, created.Ticket.Id, new UpdateTicketRequest(Priority: TicketPriority.High));
+        var updated = await test.Service.UpdateAsync(engineer.Id, created.Ticket.Id, new UpdateTicketRequest(Priority: TicketPriority.High));
 
         Assert.True(updated.Ticket.ApprovalRequired);
         var approval = Assert.Single(updated.Approvals);
@@ -76,14 +77,16 @@ public sealed class TicketServiceTests
     {
         using var test = new TestDb();
         var engineer = test.User("engineer");
-        var ticket1 = test.Ticket(1); // Open、无负责人
+        // v2.1：Engineer 只能操作本部门工单；先由 engineer 创建一张 Facility 的 Open 工单。
+        var created = await test.Service.CreateAsync(
+            engineer.Id, new CreateTicketRequest("传送带异响", "EQ-101", TicketPriority.Medium));
 
         var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
-            test.Service.ChangeStatusAsync(engineer.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.InProgress)));
+            test.Service.ChangeStatusAsync(engineer.Id, created.Ticket.Id, new ChangeStatusRequest(TicketStatus.InProgress)));
 
         Assert.Equal(TicketRuleError.Validation, ex.Kind);
         Assert.Contains("BR-02", ex.Message);
-        Assert.Equal(TicketStatus.Open, test.Ticket(1).Status);
+        Assert.Equal(TicketStatus.Open, test.Ticket(created.Ticket.TicketNumber).Status);
     }
 
     [Fact]
@@ -91,12 +94,14 @@ public sealed class TicketServiceTests
     {
         using var test = new TestDb();
         var engineer = test.User("engineer");
-        var ticket1 = test.Ticket(1);
+        var created = await test.Service.CreateAsync(
+            engineer.Id, new CreateTicketRequest("传送带打滑", "EQ-102", TicketPriority.Medium));
+        var ticketId = created.Ticket.Id;
 
-        var assigned = await test.Service.AssignAsync(engineer.Id, ticket1.Id, new AssignTicketRequest(engineer.Id));
+        var assigned = await test.Service.AssignAsync(engineer.Id, ticketId, new AssignTicketRequest(engineer.Id));
         Assert.Equal(engineer.Id, assigned.Ticket.Assignee?.Id);
 
-        var result = await test.Service.ChangeStatusAsync(engineer.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.InProgress));
+        var result = await test.Service.ChangeStatusAsync(engineer.Id, ticketId, new ChangeStatusRequest(TicketStatus.InProgress));
 
         Assert.Equal(TicketStatus.InProgress, result.Ticket.Status);
         Assert.Contains(result.History, h => h.Action == HistoryAction.Assigned);
@@ -112,9 +117,10 @@ public sealed class TicketServiceTests
     {
         using var test = new TestDb();
         var engineer = test.User("engineer");
-        var ticket5 = test.Ticket(5); // Open、无负责人
+        var created = await test.Service.CreateAsync(
+            engineer.Id, new CreateTicketRequest("冷却水异响", "EQ-103", TicketPriority.Medium));
 
-        var result = await test.Service.AssignAsync(engineer.Id, ticket5.Id, new AssignTicketRequest(engineer.Id));
+        var result = await test.Service.AssignAsync(engineer.Id, created.Ticket.Id, new AssignTicketRequest(engineer.Id));
 
         Assert.Equal(engineer.Id, result.Ticket.Assignee?.Id);
         Assert.Equal("engineer", result.Ticket.Assignee?.EmployeeNo);
@@ -325,16 +331,22 @@ public sealed class TicketServiceTests
     }
 
     [Fact]
-    public async Task GetTickets_Engineer_SeesOpenAndInProgressOnly()
+    public async Task GetTickets_Engineer_SeesOnlyOwnDepartmentOpenAndInProgress()
     {
         using var test = new TestDb();
         var engineer = test.User("engineer");
 
         var tickets = await test.Service.GetTicketsAsync(engineer.Id);
 
-        Assert.Equal(5, tickets.Count);
-        Assert.Equal([1, 2, 5, 6, 7], tickets.Select(t => t.TicketNumber).ToArray());
-        Assert.All(tickets, t => Assert.NotEqual(TicketStatus.Closed, t.Status));
+        // 种子：employee 属于 Production（#1/#3/#5/#7），engineer/admin 属于 Facility；
+        // Engineer 只看本部门（Facility）未闭环：#2、#6（#4/#8 为 Closed 不在范围）。
+        Assert.Equal(2, tickets.Count);
+        Assert.Equal([2, 6], tickets.Select(t => t.TicketNumber).ToArray());
+        Assert.All(tickets, t =>
+        {
+            Assert.NotEqual(TicketStatus.Closed, t.Status);
+            Assert.Equal("Facility", t.Requester.Department);
+        });
     }
 
     [Fact]
@@ -386,5 +398,293 @@ public sealed class TicketServiceTests
         var approvals = await test.Service.GetApprovalsAsync(admin.Id, ticket1.Id);
         Assert.Single(approvals);
         Assert.Equal(ApprovalDecision.Pending, approvals[0].Decision);
+    }
+
+    // ---------- v2.1：部门 / BU 记录范围一致 ----------
+
+    [Fact]
+    public async Task Engineer_CannotViewOtherDepartmentTicket_DetailHistoryApprovals()
+    {
+        using var test = new TestDb();
+        var engineer = test.User("engineer");
+        var ticket1 = test.Ticket(1); // Production、Open
+
+        var detail = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.GetTicketAsync(engineer.Id, ticket1.Id));
+        Assert.Equal(TicketRuleError.Forbidden, detail.Kind);
+
+        var history = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.GetHistoryAsync(engineer.Id, ticket1.Id));
+        Assert.Equal(TicketRuleError.Forbidden, history.Kind);
+
+        var approvals = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.GetApprovalsAsync(engineer.Id, ticket1.Id));
+        Assert.Equal(TicketRuleError.Forbidden, approvals.Kind);
+    }
+
+    [Fact]
+    public async Task EngineerScope_UsesTicketDepartment_NotMutableRequesterDepartment()
+    {
+        using var test = new TestDb();
+        var engineer = test.User("engineer");
+        var employee = test.User("employee");
+
+        // 报修人部门改到 Facility，但已创建工单 #1 的工单部门仍为 Production，范围不应漂移。
+        var trackedEmployee = await test.Db.Users.SingleAsync(u => u.Id == employee.Id);
+        trackedEmployee.Department = engineer.Department;
+        await test.Db.SaveChangesAsync();
+
+        var tickets = await test.Service.GetTicketsAsync(engineer.Id);
+        Assert.Equal([2, 6], tickets.Select(t => t.TicketNumber).ToArray());
+        Assert.Equal("Production", test.Ticket(1).Department);
+
+        var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.GetTicketAsync(engineer.Id, test.Ticket(1).Id));
+        Assert.Equal(TicketRuleError.Forbidden, ex.Kind);
+    }
+
+    [Fact]
+    public async Task Engineer_CannotViewOrOperateOwnDepartmentClosedTicket()
+    {
+        using var test = new TestDb();
+        var engineer = test.User("engineer");
+        var ticket4 = test.Ticket(4); // Facility、Closed
+
+        var detail = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.GetTicketAsync(engineer.Id, ticket4.Id));
+        Assert.Equal(TicketRuleError.Forbidden, detail.Kind);
+
+        var update = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.UpdateAsync(engineer.Id, ticket4.Id, new UpdateTicketRequest(Title: "x")));
+        Assert.Equal(TicketRuleError.Forbidden, update.Kind);
+    }
+
+    [Fact]
+    public async Task Engineer_CannotWriteOtherDepartmentTicket()
+    {
+        using var test = new TestDb();
+        var engineer = test.User("engineer");
+        var ticket1 = test.Ticket(1); // Production、Open
+
+        var assign = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.AssignAsync(engineer.Id, ticket1.Id, new AssignTicketRequest(engineer.Id)));
+        Assert.Equal(TicketRuleError.Forbidden, assign.Kind);
+
+        var update = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.UpdateAsync(engineer.Id, ticket1.Id, new UpdateTicketRequest(Title: "x")));
+        Assert.Equal(TicketRuleError.Forbidden, update.Kind);
+
+        var status = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ChangeStatusAsync(engineer.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.InProgress)));
+        Assert.Equal(TicketRuleError.Forbidden, status.Kind);
+
+        Assert.Equal(TicketStatus.Open, test.Ticket(1).Status);
+        Assert.Null(test.Ticket(1).AssigneeId);
+        Assert.Equal("空压机异响", test.Ticket(1).Title);
+    }
+
+    [Fact]
+    public async Task Employee_CannotViewOtherHistoryOrApprovals_AndCannotCreateForOthers()
+    {
+        using var test = new TestDb();
+        var employee = test.User("employee");
+        var engineer = test.User("engineer");
+        var ticket2 = test.Ticket(2); // engineer 报修
+
+        var history = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.GetHistoryAsync(employee.Id, ticket2.Id));
+        Assert.Equal(TicketRuleError.Forbidden, history.Kind);
+
+        var approvals = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.GetApprovalsAsync(employee.Id, ticket2.Id));
+        Assert.Equal(TicketRuleError.Forbidden, approvals.Kind);
+
+        var create = await Assert.ThrowsAsync<TicketRuleException>(() => test.Service.CreateAsync(
+            employee.Id, new CreateTicketRequest("代建", "EQ-500", TicketPriority.Low, RequesterId: engineer.Id)));
+        Assert.Equal(TicketRuleError.Forbidden, create.Kind);
+    }
+
+    // ---------- v2.1：字段级权限 ----------
+
+    [Fact]
+    public async Task Employee_UpdateOwnOpenTitleAndDevice_Succeeds()
+    {
+        using var test = new TestDb();
+        var employee = test.User("employee");
+        var ticket1 = test.Ticket(1);
+
+        var result = await test.Service.UpdateAsync(
+            employee.Id, ticket1.Id, new UpdateTicketRequest(Title: "空压机异响（复核）", Device: "EQ-001A"));
+
+        Assert.Equal("空压机异响（复核）", result.Ticket.Title);
+        Assert.Equal("EQ-001A", result.Ticket.Device);
+        Assert.Contains(result.History, h => h.Action == HistoryAction.Commented && h.Note.Contains("更新工单"));
+    }
+
+    [Fact]
+    public async Task Employee_UpdatePriority_IsForbidden()
+    {
+        using var test = new TestDb();
+        var employee = test.User("employee");
+        var ticket1 = test.Ticket(1); // High、Open、employee 自己的
+
+        var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.UpdateAsync(employee.Id, ticket1.Id, new UpdateTicketRequest(Priority: TicketPriority.Medium)));
+
+        Assert.Equal(TicketRuleError.Forbidden, ex.Kind);
+        Assert.Equal(TicketPriority.High, test.Ticket(1).Priority);
+        Assert.True(test.Ticket(1).ApprovalRequired);
+    }
+
+    [Fact]
+    public async Task Employee_UpdateClosedOwnTicketTitle_IsRejectedByBr01()
+    {
+        using var test = new TestDb();
+        var employee = test.User("employee");
+        var ticket3 = test.Ticket(3); // employee 自己的 Closed 工单
+
+        var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.UpdateAsync(employee.Id, ticket3.Id, new UpdateTicketRequest(Title: "篡改")));
+
+        Assert.Equal(TicketRuleError.Conflict, ex.Kind);
+        Assert.Contains("BR-01", ex.Message);
+        Assert.Equal("叉车电池告警", test.Ticket(3).Title);
+    }
+
+    // ---------- v2.1：审批↔关闭联动 ----------
+
+    [Fact]
+    public async Task Close_HighTicket_WithPendingApproval_IsRejected()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+        var ticket1 = test.Ticket(1); // High + Open + Pending
+
+        var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ChangeStatusAsync(admin.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.Closed)));
+
+        Assert.Equal(TicketRuleError.Conflict, ex.Kind);
+        Assert.Equal(TicketStatus.Open, test.Ticket(1).Status);
+        Assert.Null(test.Ticket(1).ClosedAt);
+    }
+
+    [Fact]
+    public async Task Close_HighTicket_AfterRejection_IsRejected()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+        var ticket5 = test.Ticket(5); // High + Open + Pending
+
+        await test.Service.DecideApprovalAsync(
+            admin.Id, ticket5.Id, new DecideApprovalRequest(ApprovalDecision.Rejected, Comment: "暂不批准"));
+
+        var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ChangeStatusAsync(admin.Id, ticket5.Id, new ChangeStatusRequest(TicketStatus.Closed)));
+
+        Assert.Equal(TicketRuleError.Conflict, ex.Kind);
+        Assert.Equal(TicketStatus.Open, test.Ticket(5).Status);
+    }
+
+    [Fact]
+    public async Task Close_HighTicket_AfterApproval_Succeeds()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+        var ticket7 = test.Ticket(7);
+
+        await test.Service.DecideApprovalAsync(admin.Id, ticket7.Id, new DecideApprovalRequest(ApprovalDecision.Approved));
+
+        var closed = await test.Service.ChangeStatusAsync(admin.Id, ticket7.Id, new ChangeStatusRequest(TicketStatus.Closed));
+
+        Assert.Equal(TicketStatus.Closed, closed.Ticket.Status);
+        Assert.NotNull(closed.Ticket.ClosedAt);
+    }
+
+    [Fact]
+    public async Task ResubmitApproval_AfterRejection_CreatesNewPending_AndOnlyAdminCanResubmit()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+        var engineer = test.User("engineer");
+        var ticket1 = test.Ticket(1);
+
+        await test.Service.DecideApprovalAsync(
+            admin.Id, ticket1.Id, new DecideApprovalRequest(ApprovalDecision.Rejected, Comment: "资料不全"));
+
+        var forbidden = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ResubmitApprovalAsync(engineer.Id, ticket1.Id));
+        Assert.Equal(TicketRuleError.Forbidden, forbidden.Kind);
+
+        var resubmitted = await test.Service.ResubmitApprovalAsync(admin.Id, ticket1.Id);
+
+        Assert.Equal(2, resubmitted.Approvals.Count);
+        Assert.Single(resubmitted.Approvals, a => a.Decision == ApprovalDecision.Rejected);
+        Assert.Single(resubmitted.Approvals, a => a.Decision == ApprovalDecision.Pending);
+        Assert.Contains(resubmitted.History, h => h.Note.Contains("重新发起审批"));
+
+        // 重新发起后最新审批为 Pending，仍不能关闭。
+        var closeBlocked = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ChangeStatusAsync(admin.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.Closed)));
+        Assert.Equal(TicketRuleError.Conflict, closeBlocked.Kind);
+
+        // 审批通过后才能关闭。
+        await test.Service.DecideApprovalAsync(admin.Id, ticket1.Id, new DecideApprovalRequest(ApprovalDecision.Approved));
+        var closed = await test.Service.ChangeStatusAsync(admin.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.Closed));
+        Assert.Equal(TicketStatus.Closed, closed.Ticket.Status);
+    }
+
+    [Fact]
+    public async Task ResubmitApproval_WhenPendingOrNotRequired_IsConflict()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+        var ticket1 = test.Ticket(1); // Pending
+        var ticket2 = test.Ticket(2); // Medium、无需审批
+
+        var pendingConflict = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ResubmitApprovalAsync(admin.Id, ticket1.Id));
+        Assert.Equal(TicketRuleError.Conflict, pendingConflict.Kind);
+
+        var notRequiredConflict = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.ResubmitApprovalAsync(admin.Id, ticket2.Id));
+        Assert.Equal(TicketRuleError.Conflict, notRequiredConflict.Kind);
+    }
+
+    // ---------- v2.1：High 降级取消审批 ----------
+
+    [Fact]
+    public async Task DowngradeHighToMedium_CancelsApproval_AndAllowsNormalClose()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+        var ticket1 = test.Ticket(1); // High + Open + Pending
+
+        var downgraded = await test.Service.UpdateAsync(
+            admin.Id, ticket1.Id, new UpdateTicketRequest(Priority: TicketPriority.Medium));
+
+        Assert.Equal(TicketPriority.Medium, downgraded.Ticket.Priority);
+        Assert.False(downgraded.Ticket.ApprovalRequired);
+        var approval = Assert.Single(downgraded.Approvals);
+        Assert.Equal(ApprovalDecision.Cancelled, approval.Decision);
+        Assert.NotNull(approval.DecidedAt);
+        Assert.Contains(downgraded.History, h => h.Note.Contains("取消审批"));
+        Assert.Contains(downgraded.History, h => h.Note.Contains("High 降级"));
+
+        // 降级后按普通工单关闭，不再需要审批。
+        var closed = await test.Service.ChangeStatusAsync(admin.Id, ticket1.Id, new ChangeStatusRequest(TicketStatus.Closed));
+        Assert.Equal(TicketStatus.Closed, closed.Ticket.Status);
+        Assert.NotNull(closed.Ticket.ClosedAt);
+    }
+
+    [Fact]
+    public async Task DowngradeHighToLow_ByEngineer_IsForbidden()
+    {
+        using var test = new TestDb();
+        var engineer = test.User("engineer");
+        var created = await test.Service.CreateAsync(
+            engineer.Id, new CreateTicketRequest("高优需审批", "EQ-401", TicketPriority.High));
+        Assert.True(created.Ticket.ApprovalRequired);
+
+        var ex = await Assert.ThrowsAsync<TicketRuleException>(() =>
+            test.Service.UpdateAsync(engineer.Id, created.Ticket.Id, new UpdateTicketRequest(Priority: TicketPriority.Low)));
+
+        Assert.Equal(TicketRuleError.Forbidden, ex.Kind);
+        var stored = test.Ticket(created.Ticket.TicketNumber);
+        Assert.Equal(TicketPriority.High, stored.Priority);
+        Assert.True(stored.ApprovalRequired);
     }
 }

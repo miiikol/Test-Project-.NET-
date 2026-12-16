@@ -51,6 +51,16 @@ ticketId,title,device,status,priority,createdAt,closedAt,closedBy
 | 输出 | Markdown 日报 | CSV 高优先级未闭环清单 |
 | 关键动作 | 计数/覆盖/追加/Switch | Excel 启动/读取/关闭、筛选、写 CSV、复制、重命名 |
 
+## 与本地原型 API 对账
+
+`scripts/verify-pad-high-open.ps1` 读取本流输出 CSV 的 `ticketId` 列，调用本地 Dataverse 原型（`http://localhost:18090`）的
+`GET /api/tickets?priority=High` 并过滤未闭环，期望两端一致为 `#1/#5/#7`：
+
+```powershell
+dotnet run --project src/DataversePrototype --launch-profile http   # 终端 1
+powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
+```
+
 ## 已知限制
 
 - 日期 `2026-12-13` 及输出文件名目前硬编码；要每天跑需改成变量/表达式（例如 `formatDateTime(utcNow(),'yyyy-MM-dd')`）。

@@ -24,12 +24,16 @@ public enum TicketPriority
     Low
 }
 
-/// <summary>对应 mnt_Decision Choice：Pending 待审批 / Approved 通过 / Rejected 驳回。</summary>
+/// <summary>
+/// 对应 mnt_Decision Choice：Pending 待审批 / Approved 通过 / Rejected 驳回；
+/// Cancelled 为 v2.1 原型扩展（High 降级时取消待审批）。
+/// </summary>
 public enum ApprovalDecision
 {
     Pending,
     Approved,
-    Rejected
+    Rejected,
+    Cancelled
 }
 
 /// <summary>对应 mnt_Action Choice：创建 / 指派 / 状态变更 / 备注 / 关闭。</summary>
@@ -75,6 +79,9 @@ public sealed class MntTicket
     public string Title { get; set; } = string.Empty;
 
     public string Device { get; set; } = string.Empty;
+
+    /// <summary>v2.1：工单归属部门（Business Unit 近似），创建时取报修人部门，避免换报修人后范围漂移。</summary>
+    public string Department { get; set; } = string.Empty;
 
     public TicketStatus Status { get; set; } = TicketStatus.Open;
 
