@@ -687,4 +687,41 @@ public sealed class TicketServiceTests
         Assert.Equal(TicketPriority.High, stored.Priority);
         Assert.True(stored.ApprovalRequired);
     }
+
+    // ---------- Week17 P1：/api/users 范围收窄 ----------
+
+    [Fact]
+    public async Task GetUsers_Employee_ReturnsOnlySelf()
+    {
+        using var test = new TestDb();
+        var employee = test.User("employee");
+
+        var users = await test.Service.GetUsersAsync(employee.Id);
+
+        var only = Assert.Single(users);
+        Assert.Equal("employee", only.EmployeeNo);
+    }
+
+    [Fact]
+    public async Task GetUsers_Engineer_ReturnsOwnDepartmentUsers()
+    {
+        using var test = new TestDb();
+        var engineer = test.User("engineer"); // Facility
+
+        var users = await test.Service.GetUsersAsync(engineer.Id);
+
+        Assert.Equal(["admin", "engineer"], users.Select(u => u.EmployeeNo).ToArray());
+        Assert.All(users, u => Assert.Equal("Facility", u.Department));
+    }
+
+    [Fact]
+    public async Task GetUsers_Admin_ReturnsAllUsers()
+    {
+        using var test = new TestDb();
+        var admin = test.User("admin");
+
+        var users = await test.Service.GetUsersAsync(admin.Id);
+
+        Assert.Equal(["admin", "employee", "engineer"], users.Select(u => u.EmployeeNo).ToArray());
+    }
 }

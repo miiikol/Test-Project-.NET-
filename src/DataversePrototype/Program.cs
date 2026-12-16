@@ -60,6 +60,11 @@ app.Use(async (context, next) =>
     }
 });
 
+// 最小审批工作台：访问项目 wwwroot 下的原生静态页 /demo.html（不引前端框架）。
+app.UseDefaultFiles();
+app.UseStaticFiles();
+app.MapGet("/", () => Results.Redirect("/demo.html"));
+
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "DataversePrototype" }));
 app.MapDataverseEndpoints();
 

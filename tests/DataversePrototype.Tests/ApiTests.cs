@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using DataversePrototype.Contracts;
 using DataversePrototype.Data;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Xunit;
 
 namespace DataversePrototype.Tests;
@@ -528,5 +529,53 @@ public sealed class ApiTests
             $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
         Assert.Equal(HttpStatusCode.Conflict, rejectedClose.StatusCode);
         Assert.Contains("approval_rejected", await rejectedClose.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Users_Api_ScopeNarrowing_EmployeeSelf_EngineerDepartment_AdminAll()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var employee = CreateClient(factory, "employee");
+        using var engineer = CreateClient(factory, "engineer");
+        using var admin = CreateClient(factory, "admin");
+
+        var employeeUsers = (await employee.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
+        Assert.Equal(["employee"], employeeUsers.Select(u => u.EmployeeNo).ToArray());
+
+        var engineerUsers = (await engineer.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
+        Assert.Equal(["admin", "engineer"], engineerUsers.Select(u => u.EmployeeNo).ToArray());
+        Assert.All(engineerUsers, u => Assert.Equal("Facility", u.Department));
+
+        var adminUsers = (await admin.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
+        Assert.Equal(["admin", "employee", "engineer"], adminUsers.Select(u => u.EmployeeNo).ToArray());
+    }
+
+    [Fact]
+    public async Task DemoPage_IsServed_AndContainsWorkbenchAndSubErrorCodes()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var client = CreateClient(factory, null);
+
+        var response = await client.GetAsync("/demo.html");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("text/html", response.Content.Headers.ContentType?.ToString());
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("维修工单审批工作台", html);
+        Assert.Contains("data-user=\"admin\"", html);
+        Assert.Contains("/api/tickets", html);
+        Assert.Contains("approval_pending", html);
+    }
+
+    [Fact]
+    public async Task Root_RedirectsToDemoPage()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/demo.html", response.Headers.Location?.ToString());
     }
 }

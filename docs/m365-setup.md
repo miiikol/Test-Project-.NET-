@@ -176,8 +176,13 @@ teams login --help    # --device-code
 | 80 | v2.2 TicketNumber 并发 | ✅ | `Max+1` + 唯一索引冲突/SQLite 忙清理跟踪并重试（最多 8 次）；并发创建编号唯一，耗尽返回 409 `ticket_number_conflict` |
 | 81 | v2.2 对账进 CI + 测试扩充 | ✅ | `PadCsvConsistencyTests` 读 CSV 与 API 比对 `1,5,7` 随 `dotnet test` 自动跑；`tests/DataversePrototype.Tests` 67/67（Model 2 + Service 38 + API 16 + Migration 1 + Reliability 9 + PadCsv 1） |
 | 82 | v2.2 关闭 409 细分 + 文档 / PR / 追踪表 Week16 | ✅ | ProblemDetails `code`：`approval_pending` / `approval_rejected` / `approval_missing` / `concurrency_conflict` / `ticket_number_conflict`；[dataverse-prototype.md](dataverse-prototype.md)、[powerplatform-data-model.md](powerplatform-data-model.md) §1.9、README、CI 绿；xlsx Week16 |
+| 83 | v2.3 最小审批工作台 `/demo.html` | ✅ | 原生静态页（无框架）：切换 admin/employee/engineer；High + 未闭环 `#1/#5/#7`；审批通过/驳回、关闭、重开、重新发起审批；结果区明确显示 409 子错误码；`/` 重定向 `/demo.html` |
+| 84 | v2.3 一键演示脚本 | ✅ 本机实测 | `scripts/run-local-demo.ps1`：空库迁移启动 → `/health` → `/demo.html` 200 → PAD↔API 对账 PASS（1,5,7）→ 打印工作台地址；默认退出清理进程，`-KeepRunning` 保留（实测退出后 `/health` 仍 Healthy） |
+| 85 | v2.3 P1 代码收尾：`/api/users` 范围收窄 | ✅ | Employee 只看自己（1）；Engineer 看本部门（admin、engineer）；Admin 全部（3）；服务层 3 测试 + API 测试覆盖 |
+| 86 | v2.3 三张工作台截图 + 5 步演示脚本 | ✅ | `docs/images/demo-workbench-admin.png`、`demo-workbench-409-approval-pending.png`、`demo-workbench-closed.png`（Playwright + Edge 实测）；5 步演示写入 [dataverse-prototype.md](dataverse-prototype.md) §10 |
+| 87 | v2.3 测试 / 文档 / PR / 追踪表 Week17 | ✅ | `tests/DataversePrototype.Tests` 73/73（Model 2 + Service 41 + API 19 + Migration 1 + Reliability 9 + PadCsv 1）；[dataverse-prototype.md](dataverse-prototype.md) v2.3、README、CI 绿；xlsx Week17 |
 
-> 说明：Week16 把 Prototype 加固为规则 v2.2（重开重新审批 / 迁移 / 乐观并发 / 编号并发 / 对账进 CI）；PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
+> 说明：Week17 在 v2.3 完成审批工作台、一键演示、`/api/users` 范围收窄与三张截图 + 5 步演示脚本，为阶段三演示做准备；PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
 
 ## 6. 安全注意
 
