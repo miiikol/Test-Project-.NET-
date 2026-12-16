@@ -2,6 +2,29 @@
 
 基于 .NET 10 Minimal API 的设备维修工单服务，包含分层架构、EF Core(SQLite)、JWT 登录与三角色权限、安全加固与压测脚本化验收。
 
+## 阶段三收口与最终项目方向（2026-12-16）
+
+阶段三（无租户版）已完成收口：Power Platform 设计（Dataverse 四表 v2 / v2.1 / v2.2 / v2.3 规则、许可/环境/ALM）、本地 PAD 三条流、本地 Dataverse 原型 + 最小审批工作台 `/demo.html`、PAD↔API 对账与一键演示均已交付；真实云端 Power Platform / Dataverse 仍「待租户」，PL-900 自测与演示视频后置。详见 [ACCEPTANCE_STAGE3.md](ACCEPTANCE_STAGE3.md)。
+
+**最终项目方向：C；核心：Maintenance.Api；工作台/PAD/业务分析为 Must-have；M365 为附录/Stretch。**
+
+- 最终实战项目 Brief（方向 C、System of Record、Must-have/Stretch、Week19–24 路线）：[FINAL_PROJECT_BRIEF.md](FINAL_PROJECT_BRIEF.md)
+- 本地原型与规则：[docs/dataverse-prototype.md](docs/dataverse-prototype.md)（v2.3）
+- Dataverse 模型与 PAD：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)、[docs/pad-excel-flow.md](docs/pad-excel-flow.md)
+- 5 步演示脚本：[docs/dataverse-prototype.md](docs/dataverse-prototype.md) §10
+
+一键演示（空库迁移启动 API → 健康检查 → PAD↔API 对账 PASS → 打印工作台地址；默认退出清理 API 进程，`-KeepRunning` 保留）：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
+powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
+# 工作台：http://127.0.0.1:18090/demo.html
+```
+
+| admin 列表（High + 未闭环 #1/#5/#7） | 关闭 Pending → 409 approval_pending | 审批通过后关闭成功 |
+| --- | --- | --- |
+| ![admin 列表](docs/images/demo-workbench-admin.png) | ![409 approval_pending](docs/images/demo-workbench-409-approval-pending.png) | ![关闭成功](docs/images/demo-workbench-closed.png) |
+
 ## 技术栈
 
 - .NET 10 / ASP.NET Core Minimal API
@@ -159,12 +182,15 @@ curl -f http://localhost:18080/health/ready
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
   - `tests/TicketBot.Tests`：34 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
+  - `tests/DataversePrototype.Tests`：73 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、`/demo.html` 静态页、最小 API E2E、PAD CSV 对账），随 `dotnet test`/CI 自动运行。
+  - 全解决方案合计 **189 个测试**。
 
 ```powershell
 # 本地跑测试
 dotnet test tests/Maintenance.Api.Tests
 dotnet test tests/GraphDemo.Tests
 dotnet test tests/TicketBot.Tests
+dotnet test tests/DataversePrototype.Tests -c Release
 
 # 测试 + 覆盖率门禁（Services + Security ≥ 70%）
 ./scripts/check-coverage.ps1
@@ -177,7 +203,7 @@ npm run build
 
 当前覆盖率：Services 91.92%、Security 93.75%，合计 **92.52%**。
 
-CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；含 GraphDemo 与 TicketBot 的离线测试步骤；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
+CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；含 GraphDemo、TicketBot 与 Dataverse 原型的离线测试步骤；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
 ## 项目结构
 
@@ -191,11 +217,12 @@ src/Maintenance.Api/
   Security/        JWT、PBKDF2、角色与策略常量
   Services/        工单与认证服务
   SharePoint/      SharePoint 归档：站点/库/列表解析、HTML、文件上传
+src/DataversePrototype/ 本地 Dataverse v2.3 原型：Minimal API + EF Core SQLite 迁移 + wwwroot/demo.html 审批工作台
 src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
 tools/TicketBot/   设备维修 Bot：Agents SDK（Echo / 工单查询 / Adaptive Card / 主动通知）
 teams-app/tab/     Teams Tab：Vite + React + Fluent UI（登录 / 工单列表 / 关闭）
 teams-app/manifest Teams 应用清单 + 图标；package 为打包输出
-scripts/           覆盖率门禁、Teams 图标生成与打包脚本
+scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-high-open.ps1、run-local-demo.ps1
 ```
 
 ## Microsoft 365 / Teams 集成（本地优先）
@@ -223,6 +250,8 @@ scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 | Copilot 扩展模型（声明式 agent / 技能 / MCP / 连接器 / WIQD） | ✅ [docs/copilot-plugin-model.md](docs/copilot-plugin-model.md) |
 | 阶段二架构（Teams→API→Graph/SharePoint / 权限 / 安全 / Tenant Day） | ✅ [docs/stage2-architecture.md](docs/stage2-architecture.md) |
 | 阶段二验收报告与复盘 | ✅ [ACCEPTANCE_STAGE2.md](ACCEPTANCE_STAGE2.md) |
+| 阶段三验收报告（Power Platform 设计 + 本地原型/工作台 + 一键演示，无租户版） | ✅ [ACCEPTANCE_STAGE3.md](ACCEPTANCE_STAGE3.md) |
+| 最终实战项目 Brief（方向 C：Maintenance.Api 核心 / Must-have / Stretch / Week19–24） | ✅ [FINAL_PROJECT_BRIEF.md](FINAL_PROJECT_BRIEF.md) |
 | 演示脚本（5–8 分钟，视频待录制） | ⏸ [docs/demo-script.md](docs/demo-script.md) |
 | Power Platform 全景 / 许可 / 环境 / ALM | ✅ [docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md) |
 | Dataverse 四表模型 v2 + PAD 桌面流 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)（设计稿；PAD 脚本版与原生动作版均已本机实测） |
