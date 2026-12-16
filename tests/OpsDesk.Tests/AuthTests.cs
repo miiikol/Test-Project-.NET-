@@ -229,6 +229,29 @@ public sealed class AuthTests
     }
 
     [Fact]
+    public async Task Workbench_ContainsProductDashboard_RoleHintsExportAndExpiryNotice()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var client = factory.CreateClient();
+
+        var response = await client.GetAsync("/demo.html");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var html = await response.Content.ReadAsStringAsync();
+        Assert.Contains("id=\"overview\"", html);
+        Assert.Contains("id=\"stat-high\"", html);
+        Assert.Contains("id=\"stat-approval\"", html);
+        Assert.Contains("id=\"stat-visible\"", html);
+        Assert.Contains("id=\"stat-role\"", html);
+        Assert.Contains("id=\"action-hint\"", html);
+        Assert.Contains("id=\"btn-export\"", html);
+        Assert.Contains("导出 CSV", html);
+        Assert.Contains("/api/exports/tickets.csv", html);
+        Assert.Contains("登录已过期，请重新登录", html);
+        Assert.DoesNotContain("<script src=", html);
+    }
+
+    [Fact]
     public void PasswordHasher_HashAndVerify_RoundTrip()
     {
         var hasher = new Pbkdf2PasswordHasher();

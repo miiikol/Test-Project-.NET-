@@ -71,6 +71,36 @@
     }
     .panel h2 { margin: 0 0 10px; font-size: 15px; }
     .panel h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    .overview {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+    @media (max-width: 900px) { .overview { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+    .stat {
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      padding: 12px 14px;
+      box-shadow: 0 1px 2px rgba(16, 42, 67, 0.04);
+    }
+    .stat .stat-k { color: var(--muted); font-size: 12px; }
+    .stat .stat-v { font-size: 24px; font-weight: 700; line-height: 1.3; color: #102a43; }
+    .stat .stat-s { color: var(--muted); font-size: 12px; margin-top: 2px; }
+    .list-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .list-head button {
+      padding: 5px 11px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: #fff;
+      color: var(--text);
+      font: inherit;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    .list-head button:hover { border-color: #93c5fd; background: #f8fbff; }
+    .action-hint { color: var(--muted); font-size: 12px; margin: -4px 0 10px; }
     #login-view {
       max-width: 430px;
       margin: 48px auto;
@@ -224,8 +254,34 @@
   </section>
 
   <main id="app-view" style="display:none">
+    <div id="overview" class="overview" aria-label="仪表概览">
+      <div class="stat">
+        <div class="stat-k">High + 未闭环</div>
+        <div class="stat-v" id="stat-high">0</div>
+        <div class="stat-s" id="stat-high-ids">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k">需审批（未闭环）</div>
+        <div class="stat-v" id="stat-approval">0</div>
+        <div class="stat-s">待审批会拦截关闭（409 approval_pending）</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k">当前身份可见工单</div>
+        <div class="stat-v" id="stat-visible">0</div>
+        <div class="stat-s" id="stat-scope">—</div>
+      </div>
+      <div class="stat">
+        <div class="stat-k">我的范围</div>
+        <div class="stat-v" id="stat-role" style="font-size:18px">—</div>
+        <div class="stat-s" id="stat-department">—</div>
+      </div>
+    </div>
+
     <section class="panel">
-      <h2>工单列表</h2>
+      <div class="list-head">
+        <h2>工单列表</h2>
+        <button type="button" id="btn-export">导出 CSV</button>
+      </div>
       <div id="scope-hint" class="hint"></div>
 
       <h3>High + 未闭环（期望 #1 / #5 / #7）</h3>
@@ -279,6 +335,7 @@
           <button type="button" id="btn-close" class="primary">关闭工单</button>
           <button type="button" id="btn-reopen">重开工单</button>
         </div>
+        <div id="action-hint" class="action-hint"></div>
 
         <h3>审批记录（按 CreatedAt 升序）</h3>
         <div id="approvals"></div>
@@ -420,7 +477,25 @@
       '</button>';
     }
 
+    function renderOverview() {
+      var pending = state.tickets.filter(function (t) {
+        return t.approvalRequired && t.status !== 'Closed';
+      }).length;
+      $('stat-high').textContent = state.highOpen.length;
+      $('stat-high-ids').textContent = state.highOpen.length
+        ? '编号：' + state.highOpen.map(function (t) { return '#' + t.ticketNumber; }).join('、')
+        : '无 High 未闭环工单';
+      $('stat-approval').textContent = pending;
+      $('stat-visible').textContent = state.tickets.length;
+      $('stat-scope').textContent = roleHints[roleKey()] || '';
+      var user = state.user || {};
+      $('stat-role').textContent = user.role || '—';
+      $('stat-department').textContent = '部门：' + (user.department || '—');
+      $('btn-export').style.display = isAdmin() ? 'inline-block' : 'none';
+    }
+
     function renderLists() {
+      renderOverview();
       $('scope-hint').textContent = roleHints[roleKey()] || '';
       renderHighChips();
 
@@ -475,6 +550,11 @@
       $('btn-resubmit').disabled = state.busy || !admin || !latest || latest.decision !== 'Rejected';
       $('btn-close').disabled = state.busy || !admin || t.status === 'Closed';
       $('btn-reopen').disabled = state.busy || !admin || t.status !== 'Closed';
+      $('action-hint').textContent = admin
+        ? 'Admin：审批通过/驳回、关闭、重开、重新发起审批可用；High 工单需审批通过后才能关闭。'
+        : (roleKey() === 'engineer'
+          ? 'Engineer：只读本部门未闭环工单；审批/关闭/重开仅 Admin 可用（按钮已禁用）。'
+          : 'Employee：只读自己创建的工单；审批/关闭/重开仅 Admin 可用（按钮已禁用）。');
 
       if (approvals.length) {
         $('approvals').innerHTML = '<table><thead><tr><th>审批人</th><th>决定</th><th>意见</th><th>创建时间</th><th>决定时间</th></tr></thead><tbody>' +
@@ -625,6 +705,41 @@
       });
     }
 
+    async function exportCsv() {
+      if (!isAdmin() || !state.token) return;
+      try {
+        var res = await fetch('/api/exports/tickets.csv', {
+          headers: { 'Authorization': 'Bearer ' + state.token }
+        });
+        if (res.status === 401) {
+          clearSession();
+          showLogin('登录已过期，请重新登录');
+          return;
+        }
+        if (!res.ok) {
+          var text = await res.text();
+          var payload = null;
+          if (text) {
+            try { payload = JSON.parse(text); } catch (e) { payload = text; }
+          }
+          showProblem(res.status, payload, '导出 CSV 失败');
+          return;
+        }
+        var blob = await res.blob();
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.href = url;
+        link.download = 'opsdesk-tickets.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        showSuccess(res.status, '已导出 CSV（GET /api/exports/tickets.csv，含表头与当前范围全部工单）');
+      } catch (err) {
+        showResult('err', '<span class="code">NETWORK</span> ' + esc(err && err.message ? err.message : String(err)));
+      }
+    }
+
     function clearSession() {
       state.token = null;
       state.user = null;
@@ -711,6 +826,8 @@
         $('login-password').value = '';
         showLogin('');
       });
+
+      $('btn-export').addEventListener('click', exportCsv);
     }
 
     function restoreSession() {

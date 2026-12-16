@@ -53,6 +53,62 @@ public sealed class TicketService(DataverseDbContext db)
         return tickets.Select(ToDto).ToList();
     }
 
+    /// <summary>
+    /// Week20 导出查询（先限制 Admin）：按 ticketNumber 排序，支持 status / priority / department 过滤。
+    /// closedBy 取最近一次 Closed 历史的操作人 EmployeeNo（仅已关闭工单；重开后再关闭取最新一次）。
+    /// </summary>
+    public async Task<IReadOnlyList<TicketExportRow>> GetExportTicketsAsync(
+        Guid actorId,
+        TicketStatus? status = null,
+        TicketPriority? priority = null,
+        string? department = null,
+        CancellationToken ct = default)
+    {
+        var actor = await RequireUserAsync(actorId, ct);
+        if (actor.Role != UserRole.Admin)
+        {
+            throw Forbidden("只有 Admin 可以导出工单");
+        }
+
+        var query = db.Tickets.AsNoTracking()
+            .Include(t => t.History).ThenInclude(h => h.ChangedBy)
+            .AsQueryable();
+        if (status is not null)
+        {
+            query = query.Where(t => t.Status == status);
+        }
+
+        if (priority is not null)
+        {
+            query = query.Where(t => t.Priority == priority);
+        }
+
+        var departmentFilter = department?.Trim();
+        if (!string.IsNullOrEmpty(departmentFilter))
+        {
+            query = query.Where(t => t.Department == departmentFilter);
+        }
+
+        var tickets = await query.OrderBy(t => t.TicketNumber).ToListAsync(ct);
+        return tickets.Select(t => new TicketExportRow(
+            t.TicketNumber,
+            t.Title,
+            t.Device,
+            t.Status.ToString(),
+            t.Priority.ToString(),
+            t.CreatedAt,
+            t.ClosedAt,
+            t.Status == TicketStatus.Closed
+                ? t.History
+                      .Where(h => h.Action == HistoryAction.Closed)
+                      .OrderByDescending(h => h.ChangedAt)
+                      .Select(h => h.ChangedBy?.EmployeeNo ?? string.Empty)
+                      .FirstOrDefault() ?? string.Empty
+                : string.Empty,
+            t.Department,
+            t.ApprovalRequired)).ToList();
+    }
+
     public async Task<TicketDetailDto> GetTicketAsync(Guid actorId, Guid ticketId, CancellationToken ct = default)
     {
         var actor = await RequireUserAsync(actorId, ct);

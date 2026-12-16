@@ -5,9 +5,12 @@ using OpsDesk.Api.Data;
 using OpsDesk.Api.Security;
 using OpsDesk.Api.Services;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.OpenApi;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.OpenApi;
+using Scalar.AspNetCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -78,6 +81,38 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
 builder.Services.AddAuthorization();
 
+// Week20：OpenAPI + Scalar（本地/演示用；JWT Bearer 安全方案写入文档，便于 /scalar/v1 手动输入 token）。
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer((document, context, ct) =>
+    {
+        document.Info.Title = "OpsDesk API";
+        document.Info.Version = "v2.5";
+        document.Info.Description =
+            "OpsDesk 设备维保工单闭环平台：POST /api/auth/login 获取 JWT 后，以 Authorization: Bearer <token> 访问 /api/*；/health 与登录匿名。";
+        document.Components ??= new OpenApiComponents();
+        document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>
+        {
+            ["Bearer"] = new OpenApiSecurityScheme
+            {
+                Type = SecuritySchemeType.Http,
+                Scheme = "bearer",
+                BearerFormat = "JWT",
+                In = ParameterLocation.Header,
+                Description = "先调用 POST /api/auth/login（username 为 EmployeeNo）获取 accessToken，再在 Authorize 中填入 token"
+            }
+        };
+        document.Security = new List<OpenApiSecurityRequirement>
+        {
+            new()
+            {
+                [new OpenApiSecuritySchemeReference("Bearer", document)] = []
+            }
+        };
+        return Task.CompletedTask;
+    });
+});
+
 var app = builder.Build();
 
 // 原型启动即执行 EF Core 迁移（Database.Migrate）并写入幂等种子；无云端依赖。
@@ -135,8 +170,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "OpsDesk" }));
+app.MapOpenApi();
+app.MapScalarApiReference();
 app.MapAuthEndpoints();
 app.MapDataverseEndpoints();
+app.MapExportEndpoints();
 
 app.Run();
 
