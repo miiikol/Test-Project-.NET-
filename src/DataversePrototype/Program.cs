@@ -14,11 +14,12 @@ builder.Services.ConfigureHttpJsonOptions(options =>
 
 var app = builder.Build();
 
-// 原型启动即建库（EnsureCreated）并写入种子；无云端依赖。
+// 原型启动即执行 EF Core 迁移（Database.Migrate）并写入幂等种子；无云端依赖。
+// 生产环境应由发布/DBA 流程单独执行迁移，不在应用启动时自动跑。
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<DataverseDbContext>();
-    db.Database.EnsureCreated();
+    db.Database.Migrate();
     PrototypeSeeder.Seed(db);
 }
 
@@ -44,7 +45,17 @@ app.Use(async (context, next) =>
                 title: ex.Kind.ToString(),
                 detail: ex.Message,
                 statusCode: statusCode,
-                extensions: new Dictionary<string, object?> { ["code"] = ex.Kind.ToString().ToLowerInvariant() })
+                extensions: new Dictionary<string, object?> { ["code"] = ex.Code ?? ex.Kind.ToString().ToLowerInvariant() })
+            .ExecuteAsync(context);
+    }
+    catch (DbUpdateConcurrencyException)
+    {
+        context.Response.StatusCode = StatusCodes.Status409Conflict;
+        await Results.Problem(
+                title: nameof(DbUpdateConcurrencyException),
+                detail: "并发冲突：数据已被其他请求更新，请刷新后重试",
+                statusCode: StatusCodes.Status409Conflict,
+                extensions: new Dictionary<string, object?> { ["code"] = "concurrency_conflict" })
             .ExecuteAsync(context);
     }
 });

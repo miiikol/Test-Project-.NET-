@@ -170,8 +170,14 @@ teams login --help    # --device-code
 | 74 | 原型测试扩充（≥42） | ✅ | `tests/DataversePrototype.Tests` 51/51（Model 2 + Service 38 + API 11） |
 | 75 | PAD ↔ API 对账脚本 | ✅ 本机实测 | `scripts/verify-pad-high-open.ps1`：CSV 1,5,7 与 API High+未闭环 1,5,7 一致，PASS |
 | 76 | v2.1 文档 + PR + 追踪表 Week15 | ✅ | [dataverse-prototype.md](dataverse-prototype.md)、[powerplatform-data-model.md](powerplatform-data-model.md) §1.9、README、CI 绿；xlsx Week15 |
+| 77 | v2.2 重开 High 工单必须重新审批 | ✅ | Admin 重开 High：清 `ClosedAt`、置 `ApprovalRequired=true`、新建 Pending 并写历史；旧审批保留审计；再次关闭 409 `approval_pending`，审批通过后可关闭；重开 Medium/Low 置 `ApprovalRequired=false` 可直接关闭 |
+| 78 | v2.2 EF Core 迁移 | ✅ | `Microsoft.EntityFrameworkCore.Design`；`Data/Migrations`（InitialCreate + ModelSnapshot）入库；启动与测试改用 `Database.Migrate()`，不再用 `EnsureCreated`；空库迁移建四表/唯一索引/外键/`mnt_Version` |
+| 79 | v2.2 乐观并发 | ✅ | `mnt_Ticket.mnt_Version` 并发令牌 + 请求可选 `Version`；同版本两个请求更新 → 一个 200、一个 409 `concurrency_conflict`，无静默覆盖 |
+| 80 | v2.2 TicketNumber 并发 | ✅ | `Max+1` + 唯一索引冲突/SQLite 忙清理跟踪并重试（最多 8 次）；并发创建编号唯一，耗尽返回 409 `ticket_number_conflict` |
+| 81 | v2.2 对账进 CI + 测试扩充 | ✅ | `PadCsvConsistencyTests` 读 CSV 与 API 比对 `1,5,7` 随 `dotnet test` 自动跑；`tests/DataversePrototype.Tests` 67/67（Model 2 + Service 38 + API 16 + Migration 1 + Reliability 9 + PadCsv 1） |
+| 82 | v2.2 关闭 409 细分 + 文档 / PR / 追踪表 Week16 | ✅ | ProblemDetails `code`：`approval_pending` / `approval_rejected` / `approval_missing` / `concurrency_conflict` / `ticket_number_conflict`；[dataverse-prototype.md](dataverse-prototype.md)、[powerplatform-data-model.md](powerplatform-data-model.md) §1.9、README、CI 绿；xlsx Week16 |
 
-> 说明：Week15 计划把 Prototype 深化为规则 v2.1；PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
+> 说明：Week16 把 Prototype 加固为规则 v2.2（重开重新审批 / 迁移 / 乐观并发 / 编号并发 / 对账进 CI）；PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
 
 ## 6. 安全注意
 

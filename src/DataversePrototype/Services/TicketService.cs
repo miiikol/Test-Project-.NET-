@@ -1,5 +1,6 @@
 using DataversePrototype.Contracts;
 using DataversePrototype.Data;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 namespace DataversePrototype.Services;
@@ -97,47 +98,75 @@ public sealed class TicketService(DataverseDbContext db)
         var requester = request.RequesterId is Guid requesterId
             ? await RequireUserAsync(requesterId, ct)
             : actor;
-        var now = DateTime.UtcNow;
-        var nextNumber = (await db.Tickets.MaxAsync(t => (int?)t.TicketNumber, ct) ?? 0) + 1;
 
-        var ticket = new MntTicket
+        // TicketNumber = Max+1：并发创建可能撞唯一索引（mnt_TicketNumber）或 SQLite 写锁；
+        // 清理本次新增实体后重新取号重试，限定次数，失败给出合理 409 错误。
+        const int maxAttempts = 8;
+        for (var attempt = 0; attempt < maxAttempts; attempt++)
         {
-            TicketNumber = nextNumber,
-            Title = title,
-            Device = device,
-            Department = requester.Department,
-            Status = TicketStatus.Open,
-            Priority = request.Priority,
-            RequesterId = requester.Id,
-            CreatedAt = now,
-            ApprovalRequired = false
-        };
-        db.Tickets.Add(ticket);
-        db.Histories.Add(new MntTicketHistory
-        {
-            TicketId = ticket.Id,
-            Action = HistoryAction.Created,
-            ChangedById = actor.Id,
-            ChangedAt = now,
-            Note = "创建工单"
-        });
-
-        // BR-03：创建时 High + Open → 标记需审批并生成 Pending 审批记录。
-        if (ticket.Priority == TicketPriority.High)
-        {
-            await EnsureApprovalAsync(ticket, now, ct);
-            db.Histories.Add(new MntTicketHistory
+            MntTicket? ticket = null;
+            try
             {
-                TicketId = ticket.Id,
-                Action = HistoryAction.Commented,
-                ChangedById = actor.Id,
-                ChangedAt = now.AddMilliseconds(1),
-                Note = "BR-03：High + Open 已触发审批"
-            });
+                var now = DateTime.UtcNow;
+                var nextNumber = (await db.Tickets.MaxAsync(t => (int?)t.TicketNumber, ct) ?? 0) + 1;
+                ticket = new MntTicket
+                {
+                    TicketNumber = nextNumber,
+                    Title = title,
+                    Device = device,
+                    Department = requester.Department,
+                    Status = TicketStatus.Open,
+                    Priority = request.Priority,
+                    RequesterId = requester.Id,
+                    CreatedAt = now,
+                    ApprovalRequired = false
+                };
+                db.Tickets.Add(ticket);
+                db.Histories.Add(new MntTicketHistory
+                {
+                    TicketId = ticket.Id,
+                    Action = HistoryAction.Created,
+                    ChangedById = actor.Id,
+                    ChangedAt = now,
+                    Note = "创建工单"
+                });
+
+                // BR-03：创建时 High + Open → 标记需审批并生成 Pending 审批记录。
+                if (ticket.Priority == TicketPriority.High)
+                {
+                    await EnsureApprovalAsync(ticket, now, ct);
+                    db.Histories.Add(new MntTicketHistory
+                    {
+                        TicketId = ticket.Id,
+                        Action = HistoryAction.Commented,
+                        ChangedById = actor.Id,
+                        ChangedAt = now.AddMilliseconds(1),
+                        Note = "BR-03：High + Open 已触发审批"
+                    });
+                }
+
+                await db.SaveChangesAsync(ct);
+                return await LoadDetailAsync(ticket.Id, ct);
+            }
+            catch (DbUpdateException ex) when (IsRetryableTicketCreateConflict(ex))
+            {
+                DetachAddedEntries();
+                await Task.Delay(15 * (attempt + 1), ct);
+            }
+            catch (SqliteException ex) when (IsSqliteBusy(ex))
+            {
+                DetachAddedEntries();
+                await Task.Delay(15 * (attempt + 1), ct);
+            }
         }
 
-        await db.SaveChangesAsync(ct);
-        return await LoadDetailAsync(ticket.Id, ct);
+        throw Conflict("工单编号生成冲突，已重试多次仍未成功，请稍后再试", "ticket_number_conflict");
+    }
+
+    private void DetachAddedEntries()
+    {
+        // 直接 Clear：逐个 Detach 会先断开 Ticket 与必填 TicketHistory/Approval 的关系触发 fixup 异常。
+        db.ChangeTracker.Clear();
     }
 
     public async Task<TicketDetailDto> UpdateAsync(
@@ -161,6 +190,8 @@ public sealed class TicketService(DataverseDbContext db)
         {
             throw Forbidden("Engineer 只能操作本部门的未闭环工单");
         }
+
+        EnsureExpectedVersion(ticket, request.Version);
 
         var newTitle = request.Title?.Trim() ?? ticket.Title;
         var newDevice = request.Device?.Trim() ?? ticket.Device;
@@ -271,7 +302,8 @@ public sealed class TicketService(DataverseDbContext db)
             });
         }
 
-        await db.SaveChangesAsync(ct);
+        ticket.Version++;
+        await SaveChangesAsync(ct);
         return await LoadDetailAsync(ticket.Id, ct);
     }
 
@@ -295,6 +327,8 @@ public sealed class TicketService(DataverseDbContext db)
         {
             throw Forbidden("Engineer 只能操作本部门的未闭环工单");
         }
+
+        EnsureExpectedVersion(ticket, request.Version);
 
         if (ticket.Status == TicketStatus.Closed)
         {
@@ -322,7 +356,8 @@ public sealed class TicketService(DataverseDbContext db)
             ChangedAt = DateTime.UtcNow,
             Note = $"分配给 {assignee.Name}"
         });
-        await db.SaveChangesAsync(ct);
+        ticket.Version++;
+        await SaveChangesAsync(ct);
         return await LoadDetailAsync(ticket.Id, ct);
     }
 
@@ -341,6 +376,8 @@ public sealed class TicketService(DataverseDbContext db)
         {
             throw Forbidden("Engineer 只能操作本部门的未闭环工单");
         }
+
+        EnsureExpectedVersion(ticket, request.Version);
 
         if (request.Status == ticket.Status)
         {
@@ -365,6 +402,38 @@ public sealed class TicketService(DataverseDbContext db)
 
             ticket.Status = request.Status;
             ticket.ClosedAt = null;
+
+            if (ticket.Priority == TicketPriority.High)
+            {
+                // v2.2 重开策略：High 工单重开必须重新审批，旧审批保留作审计，新建 Pending 拦截再次关闭。
+                var approver = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Role == UserRole.Admin, ct)
+                    ?? throw Validation("没有可用的 Admin 审批人");
+                var latestCreated = await db.Approvals
+                    .Where(a => a.TicketId == ticket.Id)
+                    .MaxAsync(a => (DateTime?)a.CreatedAt, ct);
+                var approvalCreatedAt = latestCreated is DateTime last && last >= now ? last.AddMilliseconds(1) : now;
+                ticket.ApprovalRequired = true;
+                db.Approvals.Add(new MntApproval
+                {
+                    TicketId = ticket.Id,
+                    ApproverId = approver.Id,
+                    Decision = ApprovalDecision.Pending,
+                    Comment = "重开 High 工单自动触发重新审批",
+                    CreatedAt = approvalCreatedAt
+                });
+                db.Histories.Add(new MntTicketHistory
+                {
+                    TicketId = ticket.Id,
+                    Action = HistoryAction.Commented,
+                    ChangedById = actor.Id,
+                    ChangedAt = now.AddMilliseconds(1),
+                    Note = "v2.2：重开 High 工单，重新发起审批（新 Pending）"
+                });
+            }
+            else
+            {
+                ticket.ApprovalRequired = false;
+            }
         }
         else if (request.Status == TicketStatus.Closed)
         {
@@ -373,16 +442,31 @@ public sealed class TicketService(DataverseDbContext db)
                 throw Forbidden("只有 Admin 可以关闭工单");
             }
 
-            // v2.1 审批↔关闭联动：Pending / Rejected 的 High 工单不能关闭，必须 Approved。
+            // v2.1/v2.2 审批↔关闭联动：Pending / Rejected 的 High 工单不能关闭，必须 Approved（带细分错误码）。
             if (ticket.ApprovalRequired)
             {
                 var latestApproval = await db.Approvals.AsNoTracking()
                     .Where(a => a.TicketId == ticket.Id)
                     .OrderByDescending(a => a.CreatedAt)
                     .FirstOrDefaultAsync(ct);
-                if (latestApproval is null || latestApproval.Decision != ApprovalDecision.Approved)
+                if (latestApproval is null)
                 {
-                    throw Conflict("审批未通过（Pending / Rejected）的 High 工单不能关闭，需先审批通过");
+                    throw Conflict("审批记录缺失：High 工单需先有通过的审批才能关闭", "approval_missing");
+                }
+
+                if (latestApproval.Decision == ApprovalDecision.Pending)
+                {
+                    throw Conflict("审批未通过（Pending）的 High 工单不能关闭，请先完成审批", "approval_pending");
+                }
+
+                if (latestApproval.Decision == ApprovalDecision.Rejected)
+                {
+                    throw Conflict("审批被驳回（Rejected）的 High 工单不能关闭，请先重新发起审批", "approval_rejected");
+                }
+
+                if (latestApproval.Decision != ApprovalDecision.Approved)
+                {
+                    throw Conflict("审批无效（未通过）的 High 工单不能关闭", "approval_missing");
                 }
             }
 
@@ -423,7 +507,8 @@ public sealed class TicketService(DataverseDbContext db)
             ChangedAt = now,
             Note = note
         });
-        await db.SaveChangesAsync(ct);
+        ticket.Version++;
+        await SaveChangesAsync(ct);
         return await LoadDetailAsync(ticket.Id, ct);
     }
 
@@ -446,6 +531,8 @@ public sealed class TicketService(DataverseDbContext db)
 
         var ticket = await db.Tickets.Include(t => t.Approvals).FirstOrDefaultAsync(t => t.Id == ticketId, ct)
             ?? throw NotFound($"工单 {ticketId} 不存在");
+
+        EnsureExpectedVersion(ticket, request.Version);
 
         var approval = request.ApprovalId is Guid approvalId
             ? ticket.Approvals.FirstOrDefault(a => a.Id == approvalId)
@@ -483,7 +570,8 @@ public sealed class TicketService(DataverseDbContext db)
             ChangedAt = now,
             Note = string.IsNullOrWhiteSpace(comment) ? $"审批{decisionText}" : $"审批{decisionText}：{comment}"
         });
-        await db.SaveChangesAsync(ct);
+        ticket.Version++;
+        await SaveChangesAsync(ct);
         return await LoadDetailAsync(ticket.Id, ct);
     }
 
@@ -532,7 +620,8 @@ public sealed class TicketService(DataverseDbContext db)
             ChangedAt = createdAt,
             Note = "Admin 重新发起审批"
         });
-        await db.SaveChangesAsync(ct);
+        ticket.Version++;
+        await SaveChangesAsync(ct);
         return await LoadDetailAsync(ticket.Id, ct);
     }
 
@@ -614,7 +703,8 @@ public sealed class TicketService(DataverseDbContext db)
         ticket.Assignee is null ? null : ToDto(ticket.Assignee),
         ticket.CreatedAt,
         ticket.ClosedAt,
-        ticket.ApprovalRequired);
+        ticket.ApprovalRequired,
+        ticket.Version);
 
     private static TicketDetailDto ToDetailDto(MntTicket ticket) => new(
         ToDto(ticket),
@@ -639,11 +729,48 @@ public sealed class TicketService(DataverseDbContext db)
                 a.DecidedAt))
             .ToList());
 
+    /// <summary>乐观并发：客户端传入 expected version 时，与当前版本不一致立即 409（无静默覆盖）。</summary>
+    private static void EnsureExpectedVersion(MntTicket ticket, int? expectedVersion)
+    {
+        if (expectedVersion is int expected && expected != ticket.Version)
+        {
+            throw new TicketRuleException(
+                TicketRuleError.Conflict,
+                $"并发冲突：工单版本已变化（期望 {expected}，当前 {ticket.Version}），请刷新后重试",
+                "concurrency_conflict");
+        }
+    }
+
+    /// <summary>统一保存：EF 并发令牌冲突（WHERE mnt_Version 不匹配）转成 409 concurrency_conflict。</summary>
+    private async Task SaveChangesAsync(CancellationToken ct)
+    {
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new TicketRuleException(
+                TicketRuleError.Conflict,
+                "并发冲突：工单已被其他请求更新，请刷新后重试",
+                "concurrency_conflict");
+        }
+    }
+
+    private static bool IsRetryableTicketCreateConflict(DbUpdateException ex) =>
+        ex.InnerException is SqliteException sqlite
+        && !IsSqliteBusy(sqlite)
+        && sqlite.SqliteErrorCode == 19
+        && sqlite.Message.Contains("mnt_TicketNumber", StringComparison.Ordinal);
+
+    private static bool IsSqliteBusy(SqliteException ex) => ex.SqliteErrorCode is 5 or 6;
+
     private static TicketRuleException Validation(string message) => new(TicketRuleError.Validation, message);
 
     private static TicketRuleException Forbidden(string message) => new(TicketRuleError.Forbidden, message);
 
     private static TicketRuleException NotFound(string message) => new(TicketRuleError.NotFound, message);
 
-    private static TicketRuleException Conflict(string message) => new(TicketRuleError.Conflict, message);
+    private static TicketRuleException Conflict(string message, string? code = null) =>
+        new(TicketRuleError.Conflict, message, code);
 }

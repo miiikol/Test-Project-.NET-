@@ -13,7 +13,7 @@
 
 | 表（逻辑名） | 用途 | 关键列 |
 | --- | --- | --- |
-| `mnt_Ticket` | 工单主表 | `mnt_TicketNumber`（自动编号/文本）、`mnt_Title`、`mnt_Device`、`mnt_Department`（v2.1：工单归属部门，创建时取报修人部门）、`mnt_Status`（Choice: Open/InProgress/Closed）、`mnt_Priority`（Choice: High/Medium/Low）、`mnt_Requester`（Lookup→mnt_User）、`mnt_Assignee`（Lookup→mnt_User）、`mnt_CreatedAt`、`mnt_ClosedAt`、`mnt_ApprovalRequired`（Yes/No） |
+| `mnt_Ticket` | 工单主表 | `mnt_TicketNumber`（自动编号/文本）、`mnt_Title`、`mnt_Device`、`mnt_Department`（v2.1：工单归属部门，创建时取报修人部门）、`mnt_Status`（Choice: Open/InProgress/Closed）、`mnt_Priority`（Choice: High/Medium/Low）、`mnt_Requester`（Lookup→mnt_User）、`mnt_Assignee`（Lookup→mnt_User）、`mnt_CreatedAt`、`mnt_ClosedAt`、`mnt_ApprovalRequired`（Yes/No）、`mnt_Version`（v2.2 原型乐观并发版本号；云端对应行版本/ETag 或并发插件） |
 | `mnt_TicketHistory` | 工单变更历史 | `mnt_Ticket`（Lookup→mnt_Ticket）、`mnt_Action`（Choice: Created/Assigned/StatusChanged/Commented/Closed）、`mnt_ChangedBy`（Lookup→mnt_User）、`mnt_ChangedAt`、`mnt_Note` |
 | `mnt_User` | 员工/工程师/管理员 | `mnt_EmployeeNo`（文本/自动编号）、`mnt_Name`、`mnt_Email`、`mnt_Role`（Choice: Employee/Engineer/Admin）、`mnt_Department`（Choice 或文本） |
 | `mnt_Approval` | 审批记录 | `mnt_Ticket`（Lookup→mnt_Ticket）、`mnt_Approver`（Lookup→mnt_User）、`mnt_Decision`（Choice: Pending/Approved/Rejected）、`mnt_Comment`、`mnt_DecidedAt` |
@@ -117,9 +117,9 @@ erDiagram
 4. **托管解决方案里业务规则改错怎么回滚？** 通过解决方案层（Solution Layer）删除上层托管层并发布上一版本，
    或在开发环境修正后重新导出托管 solution 升级。
 
-### 1.9 v2.1 原型补充规则（本地原型已验证）
+### 1.9 v2.1 / v2.2 原型补充规则（本地原型已验证）
 
-> 以下规则在本地原型 `src/DataversePrototype` 落地并经 51 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
+> 以下规则在本地原型 `src/DataversePrototype` 落地并经 67 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
 
 1. **部门 / BU 记录范围一致**：`mnt_Ticket` 增加 `mnt_Department`（创建时取报修人部门，避免换报修人后范围漂移）。`Employee` 只看自己创建的工单；`Engineer` 只看**本部门**（按工单 `mnt_Department`）且状态为 `Open` / `InProgress` 的工单；`Admin` 看全部。
    列表、详情、历史、审批查询与更新/分配/状态流转等写操作使用同一范围判定（越权返回 403）。
@@ -127,6 +127,10 @@ erDiagram
 3. **审批 ↔ 关闭联动**：`ApprovalRequired = true`（High + Open）的工单，最新审批为 `Pending` / `Rejected` 时禁止关闭（409）；只有 `Approved` 才能关闭。`Admin` 可对最新为 `Rejected` 的审批**重新发起审批**（生成新的 `Pending` 记录并写历史）。
 4. **High 降级取消审批**：`Admin` 把 `High` 降为 `Medium` / `Low` 时，清空 `ApprovalRequired`、把 `Pending` 审批置为 `Cancelled`（写 `DecidedAt`）并写入历史；之后该工单按普通工单直接关闭。
 5. **Choice 扩展**：`mnt_Decision` 增加 `Cancelled`（仅由降级取消产生，审批接口不接受手工传入）。
+6. **重开 High 重新审批（v2.2）**：仅 `Admin` 可重开已关闭工单；重开 High 时清 `ClosedAt`、置 `ApprovalRequired = true`、新建 `Pending` 审批并写历史（旧审批保留作审计，最新为 Pending 所以再次关闭被 409 拦截，审批通过后才可关闭）；重开 Medium / Low 置 `ApprovalRequired = false`，可直接关闭。
+7. **关闭校验 409 细分（v2.2）**：`ApprovalRequired = true` 关闭失败时按原因返回子错误码 `approval_pending` / `approval_rejected` / `approval_missing`（ProblemDetails `extensions.code`）。
+8. **乐观并发（v2.2）**：`mnt_Ticket.mnt_Version` 作为并发令牌，写操作成功后递增；同版本两个请求更新时一个成功、另一个 409 `concurrency_conflict`，不静默覆盖。
+9. **编号并发与迁移（v2.2）**：`TicketNumber = Max+1` 并发冲突或 SQLite 写锁忙时清理跟踪后重试，耗尽返回 409 `ticket_number_conflict`（云端应改用自动编号列）；建库改用 EF Core 迁移（`Database.Migrate()`，迁移文件入库），不再使用 `EnsureCreated`。
 
 ## 2. PAD 桌面流：读 CSV → 生成日报
 
