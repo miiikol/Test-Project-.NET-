@@ -1,4 +1,4 @@
-﻿ticketId,title,device,status,priority,createdAt,closedAt,closedBy
-1,空压机异响,EQ-001,Open,High,2026-12-12T22:55:15Z,,
-5,冷却塔水泵渗漏,EQ-021,Open,High,2026-12-13T05:30:00Z,,
-7,配电柜温度偏高,EQ-040,Open,High,2026-12-13T08:45:00Z,,
+﻿ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired
+1,空压机异响,EQ-001,Open,High,2026-12-12T22:55:15Z,,,Production,true
+5,冷却塔水泵渗漏,EQ-021,Open,High,2026-12-13T05:30:00Z,,,Production,true
+7,配电柜温度偏高,EQ-040,Open,High,2026-12-13T08:45:00Z,,,Production,true

@@ -5,11 +5,14 @@ param(
 )
 
 # One-command local demo (ASCII-only for Windows PowerShell 5.1):
-#   1. build the prototype
+#   1. build the API
 #   2. start the API on a fresh empty SQLite database (EF Core Migrate + seed)
-#   3. wait for /health
-#   4. verify /demo.html and run PAD <-> API reconciliation (expected 1,5,7)
-#   5. print workbench URL; stop the API on exit unless -KeepRunning is passed
+#   3. wait for /health, check /demo.html
+#   4. verify PAD CSV <-> API reconciliation (expected 1,5,7)
+#   5. login (admin JWT) and export live tickets to exports\opsdesk-tickets.csv (10 cols / 8 rows)
+#   6. print workbench URL and PAD next steps; stop the API on exit unless -KeepRunning is passed
+# PAD flows (TicketDailyReport / HighPriorityOpenTickets_Live) are desktop GUI flows and are run
+# manually in Power Automate Desktop after this script; then run scripts\verify-pad-live.ps1.
 
 $ErrorActionPreference = 'Stop'
 
@@ -17,6 +20,8 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $project = Join-Path $repoRoot 'src\OpsDesk.Api\OpsDesk.Api.csproj'
 $dll = Join-Path $repoRoot ("src\OpsDesk.Api\bin\{0}\net10.0\OpsDesk.Api.dll" -f $Configuration)
 $verifyScript = Join-Path $repoRoot 'scripts\verify-pad-high-open.ps1'
+$exportScript = Join-Path $repoRoot 'scripts\export-opsdesk-tickets.ps1'
+$exportCsv = Join-Path $repoRoot 'exports\opsdesk-tickets.csv'
 $csvPath = Join-Path $repoRoot 'high-priority-open-2026-12-13.csv'
 $base = ('http://127.0.0.1:{0}' -f $Port)
 $dbPath = Join-Path $env:TEMP ('opsdesk-demo-{0}.db' -f ([Guid]::NewGuid().ToString('N')))
@@ -68,7 +73,7 @@ try {
         throw ("port {0} is already in use; stop the other process or pass -Port <port>" -f $Port)
     }
 
-    Write-Output 'STEP 1/4: building OpsDesk.Api ...'
+    Write-Output 'STEP 1/5: building OpsDesk.Api ...'
     & dotnet build $project -c $Configuration --nologo -v q
     if ($LASTEXITCODE -ne 0) {
         throw ("dotnet build failed with exit code {0}" -f $LASTEXITCODE)
@@ -77,7 +82,7 @@ try {
         throw ("built dll not found: {0}" -f $dll)
     }
 
-    Write-Output 'STEP 2/4: starting API on a fresh empty database (EF Core Migrate + seed) ...'
+    Write-Output 'STEP 2/5: starting API on a fresh empty database (EF Core Migrate + seed) ...'
     $env:ConnectionStrings__Default = ('Data Source=' + $dbPath)
     $env:ASPNETCORE_URLS = $base
     # Dev-only random JWT signing key for this demo process (never stored in repo).
@@ -92,14 +97,14 @@ try {
     Write-Output ('HEALTH: {0}/health -> Healthy' -f $base)
     Write-Output ('DB: {0}' -f $dbPath)
 
-    Write-Output 'STEP 3/4: checking /demo.html ...'
+    Write-Output 'STEP 3/5: checking /demo.html ...'
     $page = Invoke-WebRequest -Uri ($base + '/demo.html') -UseBasicParsing -TimeoutSec 10
     if ($page.StatusCode -ne 200) {
         throw ("/demo.html returned HTTP {0}" -f $page.StatusCode)
     }
     Write-Output ('PAGE: {0}/demo.html -> HTTP 200' -f $base)
 
-    Write-Output 'STEP 4/4: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
+    Write-Output 'STEP 4/5: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
     $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ApiBase $base -CsvPath $csvPath -Username 'admin' -Password 'Admin#123' -Expected '1,5,7' 2>&1
     $verifyCode = $LASTEXITCODE
     $verifyText = ($verifyOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
@@ -108,6 +113,18 @@ try {
         throw ("PAD <-> API reconciliation failed (exit {0})" -f $verifyCode)
     }
     Write-Output 'RECONCILE: PASS'
+
+    Write-Output 'STEP 5/5: exporting live tickets via JWT (/api/exports/tickets.csv) ...'
+    $exportOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $exportScript -ApiBase $base -Username 'admin' -Password 'Admin#123' -OutputCsv $exportCsv 2>&1
+    $exportCode = $LASTEXITCODE
+    $exportText = ($exportOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+    Write-Output $exportText
+    if ($exportCode -ne 0) {
+        throw ("live export failed (exit {0})" -f $exportCode)
+    }
+    Write-Output 'EXPORT: PASS'
+    Write-Output ('PAD_NEXT: run TicketDailyReport and HighPriorityOpenTickets_Live in Power Automate Desktop (they read {0}), then run: powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1' -f $exportCsv)
+    Write-Output 'NOTE: PAD desktop flows are manual GUI steps; this script never triggers PAD. Data is deterministic only on a fresh DB/seed.'
 
     Write-Output ('WORKBENCH: {0}/demo.html' -f $base)
 }

@@ -489,6 +489,9 @@ $RECYCLE.BIN/
 # EF Core migrations bundle output
 efbundle*
 
+# OpsDesk runtime generated export (OpsDesk -> PAD input; not committed)
+exports/
+
 # Test and CI artifacts
 TestResults/
 publish/
