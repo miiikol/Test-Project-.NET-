@@ -199,8 +199,16 @@ teams login --help    # --device-code
 | 103 | Week21 编排与校验 | ✅ | `run-local-demo.ps1` 升级 5 步（STEP 5 JWT 登录导出，默认导出后停 API，`-KeepRunning` 保留；PAD 仍桌面手动运行）；新增 `scripts/verify-pad-live.ps1` 校验导出/日报/高优先级/归档并输出 `PAD_LIVE: PASS` |
 | 104 | Week21 文档与证据 | ✅ | 新增 `docs/opsdesk-pad-e2e.md`（数据流/命令/预期数字/动作清单/限制）；README、业务分析（§6.1/自动化分析/Week21 变更）、`dataverse-prototype.md`、`pad-excel-flow.md` 更新；PAD 输出与归档入库、旧样例不覆盖 |
 | 105 | Week21 回归与 CI | ✅ | `tests/OpsDesk.Tests` **95/95**、全解决方案 **211/211** 保持；CI 三 job 绿；PAD GUI 与 `exports/` 不进 CI；追踪表 Week21 |
+| 106 | Week22 种子开关 | ✅ | `PrototypeSeeder.Seed(db)` 改为 `Seed:DemoUsers`（env `Seed__DemoUsers`）控制：Development 默认写入演示账号/8 工单，Production 默认不写、仅显式 `true` 才写；`run-local-demo.ps1` 与本地 compose 显式开启并注明“仅本地演示”；启动日志打印开关状态（不含密钥/口令）；测试覆盖 Production 默认/显式 true/Development 默认 |
+| 107 | Week22 OpenAPI/Scalar 开关 | ✅ | `OpenApi:Enabled`（env `OpenApi__Enabled`）控制 `/openapi/v1.json` 与 `/scalar/v1`：Development 默认开启、Production 默认关闭；测试覆盖开/关（Production 默认 404 且 `/health` 200、显式 true 200、Development 显式 false 404） |
+| 108 | Week22 登录限流 | ✅ | `AddRateLimiter` 策略 `login`：按 IP 固定窗口 5 次/分钟、超限 429 ProblemDetails `code=rate_limited` + `Retry-After`；`/api/auth/login` 挂策略；不做永久锁定/账号枚举；测试：4 次失败 401 + 第 5 次正确 200 + 第 6 次 429 |
+| 109 | Week22 事务边界（P1） | ✅ | 审计结论：`TicketService` 各写操作均为单次 `SaveChangesAsync`（含 `CreateAsync` 重试循环），EF 隐式事务已保证原子性，不拆显式事务；补失败原子性测试（关闭 Pending High 被 409 拒绝后 Version/Status/ClosedAt/History/Approval 均不变）；写入 [opsdesk-ops.md](opsdesk-ops.md) §4.4 |
+| 110 | Week22 容器化 + CI smoke | ✅ | 新增 `Dockerfile.opsdesk`（多阶段 sdk/aspnet 10.0、非 root `app` UID 1654、curl healthcheck、`/app/data` chown、不打包密钥）与 `docker-compose.opsdesk.yml`（Production + 显式 Seed/OpenApi 仅本地、18090:8080、命名卷 `opsdesk-data`、`JWT_SIGNING_KEY` 必填）；`.dockerignore` 加 `exports/archive`；CI 新增 `opsdesk-docker` job（config/build/非 root/healthy/登录导出 8 行/OpenAPI/重启后 tickets=8），既有 Maintenance Docker job 不变；本机无 Docker 以 CI 为准 |
+| 111 | Week22 文档/测试/追踪表 | ✅ | 新增 [opsdesk-ops.md](opsdesk-ops.md)（本地 vs Docker、环境变量、数据卷/重置、安全边界、事务审计、验证记录）；README、业务分析 v1.2、`dataverse-prototype.md` v2.6 同步；`tests/OpsDesk.Tests` **103/103**（新增 `OpsHardeningTests` 8）、全解决方案 **219/219**；`run-local-demo.ps1` 与 `verify-pad-live.ps1` 仍 PASS；追踪表 Week22 |
 
 > 说明：Week21 OpsDesk ↔ PAD 实时闭环——`export-opsdesk-tickets.ps1` 导出实时 CSV，PAD 日报流与 `HighPriorityOpenTickets_Live` 改读实时导出并归档，`run-local-demo.ps1` 5 步编排，`verify-pad-live.ps1` 校验 `PAD_LIVE: PASS`；PAD 桌面 GUI 仍手动运行、不假装一键自动。71 个 v0 测试与 95 个 OpsDesk 测试全绿（合计 211），PL-900/视频/云租户仍后置。
+>
+> 说明：Week22 OpsDesk 运维加固——`Seed__DemoUsers` / `OpenApi__Enabled` 安全开关（Development 默认开、Production 默认关，本地 compose/一键脚本显式开）；`/api/auth/login` 按 IP 5 次/分钟限流（429 `rate_limited`）；事务边界审计确认为单次 `SaveChangesAsync` 隐式事务并补原子性测试；新增 `Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、数据卷、JWT 环境变量）与 CI `OpsDesk Docker Build / Smoke` job（本机无 Docker，以 CI 为准）；测试 103/219；`docs/opsdesk-ops.md`。功能冻结，PL-900/视频/云租户仍后置。
 
 ## 6. 安全注意
 
