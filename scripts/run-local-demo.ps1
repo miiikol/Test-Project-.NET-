@@ -24,6 +24,7 @@ $proc = $null
 $exitCode = 0
 $oldConn = $env:ConnectionStrings__Default
 $oldUrls = $env:ASPNETCORE_URLS
+$oldJwtKey = $env:Jwt__SigningKey
 
 function Test-PortInUse([int]$p) {
     $client = New-Object System.Net.Sockets.TcpClient
@@ -79,6 +80,8 @@ try {
     Write-Output 'STEP 2/4: starting API on a fresh empty database (EF Core Migrate + seed) ...'
     $env:ConnectionStrings__Default = ('Data Source=' + $dbPath)
     $env:ASPNETCORE_URLS = $base
+    # Dev-only random JWT signing key for this demo process (never stored in repo).
+    $env:Jwt__SigningKey = ([Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'))
     # Working directory = project dir so ASP.NET Core content root resolves wwwroot\demo.html.
     $projectDir = Split-Path -Parent $project
     $proc = Start-Process -FilePath 'dotnet' -ArgumentList ('"{0}"' -f $dll) -WorkingDirectory $projectDir -PassThru -WindowStyle Hidden
@@ -96,8 +99,8 @@ try {
     }
     Write-Output ('PAGE: {0}/demo.html -> HTTP 200' -f $base)
 
-    Write-Output 'STEP 4/4: PAD <-> API reconciliation (expected 1,5,7) ...'
-    $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ApiBase $base -CsvPath $csvPath -DemoUser admin -Expected '1,5,7' 2>&1
+    Write-Output 'STEP 4/4: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
+    $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ApiBase $base -CsvPath $csvPath -Username 'admin' -Password 'Admin#123' -Expected '1,5,7' 2>&1
     $verifyCode = $LASTEXITCODE
     $verifyText = ($verifyOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
     Write-Output $verifyText
@@ -128,6 +131,7 @@ finally {
     }
     $env:ConnectionStrings__Default = $oldConn
     $env:ASPNETCORE_URLS = $oldUrls
+    $env:Jwt__SigningKey = $oldJwtKey
 }
 
 exit $exitCode

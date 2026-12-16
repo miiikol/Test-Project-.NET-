@@ -6,6 +6,8 @@
 - 标签：`v0.3-stage3-local`
 - 最终项目方向：**C（全栈业务应用 / 技术顾问）**——核心为 `Maintenance.Api`；工作台 / PAD / 业务分析为 Must-have；M365 为附录/Stretch。详见 [FINAL_PROJECT_BRIEF.md](FINAL_PROJECT_BRIEF.md)。
 
+> **后续修订（2026-12-16，Week19 开工前）**：检查两套后端实际代码后，最终核心调整为 **`DataversePrototype` 升级为 OpsDesk（System of Record）**；`Maintenance.Api`/Teams/Graph 保留为 v0 与 M365 预研附录；认证代码从 Maintenance.Api 复用到 OpsDesk。本报告的阶段三验收范围、证据与结论不变，仅“最终核心”一项以更新后的 [FINAL_PROJECT_BRIEF.md](FINAL_PROJECT_BRIEF.md) 为准；M365 仍不作为完成条件。
+
 ## 1. 验收范围与边界
 
 | 维度 | 本阶段范围 | 边界（诚实声明） |

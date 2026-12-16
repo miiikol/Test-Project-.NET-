@@ -1,14 +1,15 @@
 param(
     [string]$CsvPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'high-priority-open-2026-12-13.csv'),
     [string]$ApiBase = 'http://localhost:18090',
-    [string]$DemoUser = 'admin',
+    [string]$Username = 'admin',
+    [string]$Password = 'Admin#123',
     [string]$Expected = '1,5,7'
 )
 
 # PAD <-> API reconciliation:
-# Reads the PAD Excel output CSV (ticketId column) and compares it with
-# API GET /api/tickets?priority=High filtered to status != Closed.
-# Expected default: #1, #5, #7. ASCII-only script for Windows PowerShell 5.1.
+# Logs in with POST /api/auth/login (JWT Bearer), then compares the PAD Excel
+# output CSV (ticketId column) with API GET /api/tickets?priority=High filtered
+# to status != Closed. Expected default: #1, #5, #7. ASCII-only for PS 5.1.
 
 $ErrorActionPreference = 'Stop'
 
@@ -28,12 +29,19 @@ Write-Output ("CSV ids: {0}" -f ($csvIds -join ','))
 
 $base = $ApiBase.TrimEnd('/')
 try {
-    $headers = @{ 'X-Demo-User' = $DemoUser }
+    $escapedUser = $Username.Replace('\', '\\').Replace('"', '\"')
+    $escapedPassword = $Password.Replace('\', '\\').Replace('"', '\"')
+    $loginBody = ('{{"username":"{0}","password":"{1}"}}' -f $escapedUser, $escapedPassword)
+    $login = Invoke-RestMethod -Uri ("{0}/api/auth/login" -f $base) -Method Post -ContentType 'application/json' -Body $loginBody -TimeoutSec 15
+    if (-not $login.accessToken) {
+        Fail 'login did not return an accessToken'
+    }
+    $headers = @{ 'Authorization' = ('Bearer ' + $login.accessToken) }
     # PowerShell 5: do not wrap Invoke-RestMethod with @(); it returns Object[] as a single pipeline object.
     $tickets = Invoke-RestMethod -Uri ("{0}/api/tickets?priority=High" -f $base) -Headers $headers -Method Get -TimeoutSec 15
 }
 catch {
-    Fail ("API request failed: " + $_.Exception.Message + " | start API first: dotnet run --project src/DataversePrototype --launch-profile http")
+    Fail ("API request failed: " + $_.Exception.Message + " | start API first: powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning")
 }
 
 if ($null -eq $tickets) {

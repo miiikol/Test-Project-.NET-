@@ -132,6 +132,7 @@ erDiagram
 8. **乐观并发（v2.2）**：`mnt_Ticket.mnt_Version` 作为并发令牌，写操作成功后递增；同版本两个请求更新时一个成功、另一个 409 `concurrency_conflict`，不静默覆盖。
 9. **编号并发与迁移（v2.2）**：`TicketNumber = Max+1` 并发冲突或 SQLite 写锁忙时清理跟踪后重试，耗尽返回 409 `ticket_number_conflict`（云端应改用自动编号列）；建库改用 EF Core 迁移（`Database.Migrate()`，迁移文件入库），不再使用 `EnsureCreated`。
 10. **工作台、一键演示与用户列表范围（v2.3）**：新增原生静态审批工作台 `/demo.html`（身份切换、High + 未闭环 `#1/#5/#7`、审批/驳回/关闭/重开/重发、显示 409 子错误码）与一键脚本 `scripts/run-local-demo.ps1`；`GET /api/users` 按身份收窄（Employee 自己 / Engineer 本部门 / Admin 全部）。
+11. **OpsDesk 真实登录（v2.4 / Week19）**：`mnt_User` 增加 `mnt_PasswordHash`（PBKDF2，应用侧认证字段，非 Dataverse 模型列），`EmployeeNo` 兼登录名；`POST /api/auth/login` 发 JWT，所有 `/api/*` 需 Bearer，`X-Demo-User` 演示头移除；工作台加登录框（`sessionStorage` + Bearer）。
 
 ## 2. PAD 桌面流：读 CSV → 生成日报
 

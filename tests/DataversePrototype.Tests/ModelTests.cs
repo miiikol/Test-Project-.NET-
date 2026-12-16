@@ -64,6 +64,8 @@ public sealed class ModelTests
         Assert.Equal("Production", users.Single(u => u.EmployeeNo == "employee").Department);
         Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "engineer").Department);
         Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "admin").Department);
+        // Week19：种子账号带 PBKDF2 密码哈希，EmployeeNo 即登录名。
+        Assert.All(users, u => Assert.StartsWith("PBKDF2$", u.PasswordHash));
 
         var tickets = db.Tickets.AsNoTracking().OrderBy(t => t.TicketNumber).ToList();
         Assert.Equal(8, tickets.Count);

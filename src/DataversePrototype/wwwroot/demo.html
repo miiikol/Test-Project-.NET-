@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <link rel="icon" href="data:," />
-  <title>维修工单审批工作台（本地原型 v2.3）</title>
+  <title>OpsDesk · 设备维保工单工作台</title>
   <style>
     :root {
       --bg: #f4f6fa;
@@ -20,9 +20,6 @@
       --err-bg: #fef2f2;
       --err-line: #fecaca;
       --err-text: #b91c1c;
-      --warn-bg: #fffbeb;
-      --warn-line: #fde68a;
-      --warn-text: #92400e;
       --radius: 10px;
     }
     * { box-sizing: border-box; }
@@ -44,9 +41,9 @@
     }
     header h1 { margin: 0; font-size: 19px; font-weight: 600; }
     header .sub { color: #bcccdc; font-size: 12px; margin-top: 2px; }
-    .identity { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .identity span { color: #bcccdc; font-size: 12px; }
-    .identity button {
+    .session { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .session .who { font-size: 13px; color: #e6eef7; }
+    .session button {
       border: 1px solid #486581;
       background: transparent;
       color: #fff;
@@ -55,7 +52,7 @@
       cursor: pointer;
       font-size: 13px;
     }
-    .identity button.active { background: #fff; color: #102a43; border-color: #fff; font-weight: 600; }
+    .session button:hover { background: #1d3a55; }
     main {
       max-width: 1240px;
       margin: 0 auto;
@@ -74,6 +71,32 @@
     }
     .panel h2 { margin: 0 0 10px; font-size: 15px; }
     .panel h3 { margin: 14px 0 8px; font-size: 13px; color: var(--muted); font-weight: 600; }
+    #login-view {
+      max-width: 430px;
+      margin: 48px auto;
+      padding: 24px;
+    }
+    #login-view h2 { font-size: 18px; }
+    #login-view p { color: var(--muted); margin: 0 0 14px; }
+    #login-form { display: flex; flex-direction: column; gap: 10px; }
+    #login-form input {
+      width: 100%;
+      padding: 10px 11px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      font: inherit;
+    }
+    #login-form button {
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--primary);
+      background: var(--primary);
+      color: #fff;
+      font: inherit;
+      cursor: pointer;
+    }
+    #login-form button:hover { background: var(--primary-dark); }
+    #login-hint { margin-top: 12px; font-size: 12px; color: var(--muted); }
     .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
     .chip {
       display: inline-block;
@@ -179,18 +202,28 @@
 <body>
   <header>
     <div>
-      <h1>维修工单审批工作台</h1>
-      <div class="sub">本地 Dataverse v2.2 原型 · 原生静态页（无框架）· 演示身份通过 X-Demo-User 切换</div>
+      <h1>OpsDesk 设备维保工单工作台</h1>
+      <div class="sub">本地原型 · JWT 登录（EmployeeNo + 密码）· 原生静态页（无框架）</div>
     </div>
-    <div class="identity" role="group" aria-label="切换演示身份">
-      <span>演示身份：</span>
-      <button type="button" data-user="admin" class="active">admin</button>
-      <button type="button" data-user="employee">employee</button>
-      <button type="button" data-user="engineer">engineer</button>
+    <div class="session">
+      <span id="current-user" class="who" style="display:none"></span>
+      <button type="button" id="btn-logout" style="display:none">退出登录</button>
     </div>
   </header>
 
-  <main>
+  <section id="login-view" class="panel">
+    <h2>登录 OpsDesk</h2>
+    <p>使用开发账号登录，用户名即 EmployeeNo；登录成功后 JWT 保存在 sessionStorage，请求携带 Authorization: Bearer。</p>
+    <div id="login-result" class="result" role="status" aria-live="polite"></div>
+    <form id="login-form">
+      <input id="login-username" name="username" autocomplete="username" placeholder="用户名（employee / engineer / admin）" required />
+      <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="密码" required />
+      <button type="submit">登录</button>
+    </form>
+    <div id="login-hint">开发口令见 README（如 admin / Admin#123）；口令由 PBKDF2 哈希保存，接口返回 Bearer JWT。</div>
+  </section>
+
+  <main id="app-view" style="display:none">
     <section class="panel">
       <h2>工单列表</h2>
       <div id="scope-hint" class="hint"></div>
@@ -204,11 +237,11 @@
 
       <h3>演示提示</h3>
       <ol class="steps">
-        <li>用 admin 打开 #1（High + Open + Pending）。</li>
+        <li>用 admin 登录后打开 #1（High + Open + Pending）。</li>
         <li>直接点「关闭工单」→ 显示 <span class="mono">409 approval_pending</span>。</li>
         <li>点「审批通过」→ 再点「关闭工单」→ 关闭成功。</li>
         <li>点「重开工单」→ High 自动新建 Pending 并写历史。</li>
-        <li>切 employee / engineer 观察范围：列表与操作结果按角色收窄。</li>
+        <li>退出后切换 employee / engineer 登录，观察角色范围。</li>
       </ol>
     </section>
 
@@ -259,8 +292,12 @@
   <script>
     'use strict';
 
+    var TOKEN_KEY = 'opsdesk_token';
+    var USER_KEY = 'opsdesk_user';
+
     var state = {
-      user: 'admin',
+      token: null,
+      user: null,
       tickets: [],
       highOpen: [],
       selectedId: null,
@@ -302,10 +339,19 @@
       return String(value).replace('T', ' ').replace(/\.\d+/, '').replace(/Z$/, ' UTC');
     }
 
+    function isAdmin() {
+      return !!(state.user && state.user.role === 'Admin');
+    }
+
+    function roleKey() {
+      return state.user && state.user.role ? String(state.user.role).toLowerCase() : '';
+    }
+
     async function api(path, options) {
       options = options || {};
-      var headers = { 'X-Demo-User': state.user };
+      var headers = {};
       if (options.body) headers['Content-Type'] = 'application/json';
+      if (state.token) headers['Authorization'] = 'Bearer ' + state.token;
       var res = await fetch(path, {
         method: options.method || 'GET',
         headers: headers,
@@ -315,6 +361,10 @@
       var payload = null;
       if (text) {
         try { payload = JSON.parse(text); } catch (e) { payload = text; }
+      }
+      if (res.status === 401 && path !== '/api/auth/login') {
+        clearSession();
+        showLogin('登录已过期，请重新登录');
       }
       return { ok: res.ok, status: res.status, payload: payload };
     }
@@ -371,7 +421,7 @@
     }
 
     function renderLists() {
-      $('scope-hint').textContent = roleHints[state.user] || '';
+      $('scope-hint').textContent = roleHints[roleKey()] || '';
       renderHighChips();
 
       var highHtml = state.highOpen.map(renderTicketItem).join('');
@@ -419,12 +469,12 @@
 
       var approvals = detail.approvals || [];
       var latest = approvals.length ? approvals[approvals.length - 1] : null;
-      var isAdmin = state.user === 'admin';
-      $('btn-approve').disabled = state.busy || !isAdmin || !latest || latest.decision !== 'Pending';
-      $('btn-reject').disabled = state.busy || !isAdmin || !latest || latest.decision !== 'Pending';
-      $('btn-resubmit').disabled = state.busy || !isAdmin || !latest || latest.decision !== 'Rejected';
-      $('btn-close').disabled = state.busy || !isAdmin || t.status === 'Closed';
-      $('btn-reopen').disabled = state.busy || !isAdmin || t.status !== 'Closed';
+      var admin = isAdmin();
+      $('btn-approve').disabled = state.busy || !admin || !latest || latest.decision !== 'Pending';
+      $('btn-reject').disabled = state.busy || !admin || !latest || latest.decision !== 'Pending';
+      $('btn-resubmit').disabled = state.busy || !admin || !latest || latest.decision !== 'Rejected';
+      $('btn-close').disabled = state.busy || !admin || t.status === 'Closed';
+      $('btn-reopen').disabled = state.busy || !admin || t.status !== 'Closed';
 
       if (approvals.length) {
         $('approvals').innerHTML = '<table><thead><tr><th>审批人</th><th>决定</th><th>意见</th><th>创建时间</th><th>决定时间</th></tr></thead><tbody>' +
@@ -463,7 +513,7 @@
       if (!res.ok) {
         state.detail = null;
         renderDetail();
-        showProblem(res.status, res.payload, '加载工单详情失败');
+        if (state.token) showProblem(res.status, res.payload, '加载工单详情失败');
         return;
       }
       state.detail = res.payload;
@@ -473,7 +523,7 @@
     async function loadAll() {
       var res = await api('/api/tickets');
       if (!res.ok) {
-        showProblem(res.status, res.payload, '加载工单列表失败');
+        if (state.token) showProblem(res.status, res.payload, '加载工单列表失败');
         return false;
       }
       state.tickets = res.payload || [];
@@ -575,28 +625,116 @@
       });
     }
 
-    function bindIdentity() {
-      document.querySelectorAll('.identity button').forEach(function (btn) {
-        btn.addEventListener('click', async function () {
-          var user = btn.getAttribute('data-user');
-          if (state.user === user || state.busy) return;
-          state.user = user;
-          state.selectedId = null;
-          state.detail = null;
-          document.querySelectorAll('.identity button').forEach(function (b) {
-            b.classList.toggle('active', b === btn);
+    function clearSession() {
+      state.token = null;
+      state.user = null;
+      state.tickets = [];
+      state.highOpen = [];
+      state.selectedId = null;
+      state.detail = null;
+      try {
+        sessionStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(USER_KEY);
+      } catch (e) { }
+    }
+
+    function showLogin(message) {
+      $('app-view').style.display = 'none';
+      $('login-view').style.display = 'block';
+      $('current-user').style.display = 'none';
+      $('btn-logout').style.display = 'none';
+      var box = $('login-result');
+      if (message) {
+        box.className = 'result show err';
+        box.innerHTML = '<span class="code">HTTP 401</span> ' + esc(message);
+      } else {
+        box.className = 'result';
+        box.innerHTML = '';
+      }
+    }
+
+    function enterApp() {
+      $('login-view').style.display = 'none';
+      $('app-view').style.display = 'grid';
+      var user = state.user;
+      $('current-user').style.display = 'inline';
+      $('current-user').textContent = user.employeeNo + '（' + user.name + ' · ' + user.role + ' · ' + user.department + '）';
+      $('btn-logout').style.display = 'inline-block';
+      $('result').className = 'result';
+      $('result').innerHTML = '';
+      loadAll();
+    }
+
+    function bindLogin() {
+      $('login-form').addEventListener('submit', async function (ev) {
+        ev.preventDefault();
+        var username = $('login-username').value.trim();
+        var password = $('login-password').value;
+        var box = $('login-result');
+        box.className = 'result';
+        box.innerHTML = '';
+        try {
+          var res = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: username, password: password })
           });
-          $('result').className = 'result';
-          $('result').innerHTML = '';
-          await loadAll();
-          showSuccess(200, '已切换演示身份：' + user + '（X-Demo-User 请求头随请求发送）');
-        });
+          var text = await res.text();
+          var payload = null;
+          if (text) {
+            try { payload = JSON.parse(text); } catch (e) { payload = text; }
+          }
+          if (!res.ok) {
+            var code = problemCode(payload);
+            var detail = payload && typeof payload === 'object'
+              ? (payload.detail || payload.title || '登录失败')
+              : '登录失败';
+            box.className = 'result show err';
+            box.innerHTML = (code ? '<span class="code">' + esc(res.status) + ' ' + esc(code) + '</span> ' : '<span class="code">HTTP ' + esc(res.status) + '</span> ') + esc(detail);
+            return;
+          }
+          state.token = payload.accessToken;
+          state.user = payload.user;
+          sessionStorage.setItem(TOKEN_KEY, payload.accessToken);
+          sessionStorage.setItem(USER_KEY, JSON.stringify(payload.user));
+          $('login-password').value = '';
+          enterApp();
+        } catch (err) {
+          box.className = 'result show err';
+          box.innerHTML = '<span class="code">NETWORK</span> ' + esc(err && err.message ? err.message : String(err));
+        }
+      });
+
+      $('btn-logout').addEventListener('click', function () {
+        clearSession();
+        $('login-username').value = '';
+        $('login-password').value = '';
+        showLogin('');
       });
     }
 
-    bindIdentity();
+    function restoreSession() {
+      try {
+        var token = sessionStorage.getItem(TOKEN_KEY);
+        var userRaw = sessionStorage.getItem(USER_KEY);
+        if (!token || !userRaw) return false;
+        var user = JSON.parse(userRaw);
+        if (!user || !user.role) return false;
+        state.token = token;
+        state.user = user;
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    bindLogin();
     bindActions();
-    loadAll();
+    if (restoreSession()) {
+      enterApp();
+    } else {
+      showLogin('');
+    }
   </script>
 </body>
 </html>

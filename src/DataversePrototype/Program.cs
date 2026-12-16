@@ -1,16 +1,82 @@
+using System.Text;
 using System.Text.Json.Serialization;
 using DataversePrototype.Api;
 using DataversePrototype.Data;
+using DataversePrototype.Security;
 using DataversePrototype.Services;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddDbContext<DataverseDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Default") ?? "Data Source=dataverse-prototype.db"));
 builder.Services.AddScoped<TicketService>();
+builder.Services.AddSingleton<IPasswordHasher, Pbkdf2PasswordHasher>();
+builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddScoped<AuthService>();
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+
+// OpsDesk（Week19）：JWT 配置；签名密钥只允许 User Secrets 或环境变量 Jwt__SigningKey 提供。
+builder.Services.AddOptions<JwtOptions>()
+    .Bind(builder.Configuration.GetSection(JwtOptions.SectionName))
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Issuer), "Jwt:Issuer 不能为空")
+    .Validate(o => !string.IsNullOrWhiteSpace(o.Audience), "Jwt:Audience 不能为空")
+    .Validate(
+        o => o.SigningKey.Length >= 32,
+        "Jwt:SigningKey 至少需要 32 个字符，请通过 User Secrets 或环境变量 Jwt__SigningKey 配置")
+    .Validate(o => o.ExpiryMinutes is >= 1 and <= 1440, "Jwt:ExpiryMinutes 必须在 1 到 1440 之间")
+    .ValidateOnStart();
+
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer();
+
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<IOptions<JwtOptions>>((bearer, jwtAccessor) =>
+    {
+        var jwt = jwtAccessor.Value;
+
+        bearer.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwt.SigningKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(30)
+        };
+
+        bearer.Events = new JwtBearerEvents
+        {
+            OnChallenge = async context =>
+            {
+                context.HandleResponse();
+                context.Response.Headers.WWWAuthenticate = "Bearer";
+                await Results.Problem(
+                        title: "Unauthorized",
+                        detail: "请先登录并在 Authorization 头中携带有效的 Bearer Token",
+                        statusCode: StatusCodes.Status401Unauthorized,
+                        extensions: new Dictionary<string, object?> { ["code"] = "unauthorized" })
+                    .ExecuteAsync(context.HttpContext);
+            },
+            OnForbidden = async context =>
+            {
+                await Results.Problem(
+                        title: "Forbidden",
+                        detail: "当前账号没有执行该操作的权限",
+                        statusCode: StatusCodes.Status403Forbidden,
+                        extensions: new Dictionary<string, object?> { ["code"] = "forbidden" })
+                    .ExecuteAsync(context.HttpContext);
+            }
+        };
+    });
+
+builder.Services.AddAuthorization();
 
 var app = builder.Build();
 
@@ -65,7 +131,11 @@ app.UseDefaultFiles();
 app.UseStaticFiles();
 app.MapGet("/", () => Results.Redirect("/demo.html"));
 
-app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "DataversePrototype" }));
+app.UseAuthentication();
+app.UseAuthorization();
+
+app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "OpsDesk" }));
+app.MapAuthEndpoints();
 app.MapDataverseEndpoints();
 
 app.Run();

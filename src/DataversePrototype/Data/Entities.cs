@@ -60,6 +60,9 @@ public sealed class MntUser
 
     public string Department { get; set; } = string.Empty;
 
+    /// <summary>PBKDF2 密码哈希（Week19 JWT 登录）：EmployeeNo 作为登录名，不新增 Username 列。</summary>
+    public string PasswordHash { get; set; } = string.Empty;
+
     public List<MntTicket> RequestedTickets { get; set; } = [];
 
     public List<MntTicket> AssignedTickets { get; set; } = [];

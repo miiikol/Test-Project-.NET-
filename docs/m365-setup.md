@@ -181,8 +181,14 @@ teams login --help    # --device-code
 | 85 | v2.3 P1 代码收尾：`/api/users` 范围收窄 | ✅ | Employee 只看自己（1）；Engineer 看本部门（admin、engineer）；Admin 全部（3）；服务层 3 测试 + API 测试覆盖 |
 | 86 | v2.3 三张工作台截图 + 5 步演示脚本 | ✅ | `docs/images/demo-workbench-admin.png`、`demo-workbench-409-approval-pending.png`、`demo-workbench-closed.png`（Playwright + Edge 实测）；5 步演示写入 [dataverse-prototype.md](dataverse-prototype.md) §10 |
 | 87 | v2.3 测试 / 文档 / PR / 追踪表 Week17 | ✅ | `tests/DataversePrototype.Tests` 73/73（Model 2 + Service 41 + API 19 + Migration 1 + Reliability 9 + PadCsv 1）；[dataverse-prototype.md](dataverse-prototype.md) v2.3、README、CI 绿；xlsx Week17 |
+| 88 | OpsDesk 核心定稿 ADR | ✅ | [docs/adr/0001-core-backend.md](adr/0001-core-backend.md)：`DataversePrototype` 升级 OpsDesk 为 System of Record；Maintenance.Api 降为 v0/M365 预研；备选与代价；Brief 同步 |
+| 89 | OpsDesk 真实登录（JWT/PBKDF2） | ✅ | 复用 Maintenance.Api 的 JwtOptions/JwtTokenService/IPasswordHasher/AuthService 思路；`MntUser` 加 `mnt_PasswordHash`（迁移 `AddUserPasswordHash`，EmployeeNo 兼登录名）；`POST /api/auth/login` 发 JWT；所有 `/api/*` 需 Bearer；`/health`、登录、`/demo.html` 匿名；`X-Demo-User` 已移除 |
+| 90 | 工作台最小登录 + 重新截图 | ✅ | `/demo.html` 登录框（用户名/密码）→ JWT 存 `sessionStorage` → 请求带 `Authorization: Bearer`；退出清空；原审批/关闭/重开/409 展示保留；登录后重截三张 `docs/images/demo-workbench-*.png`；浏览器实测 admin/employee 角色范围 |
+| 91 | 业务分析初稿 | ✅ | [docs/business-analysis.md](business-analysis.md)：背景/干系人、AS-IS→TO-BE、角色权限矩阵、BR-01~04/AC-01~07、KPI 口径、非功能、验收口径、风险与未决 |
+| 92 | 测试不退化（≥85）+ CI | ✅ | 原型测试 86/86（原 73 个行为测试全部保留并按认证契约适配 + AuthTests 13 个登录/401/403/角色/工作台契约）；全解决方案 202/202；CI 绿；一键演示脚本自动生成临时 JWT 密钥并通过 JWT 登录对账 |
+| 93 | OpsDesk 品牌与边界 + 追踪表 Week19 | ✅ | README 首屏改为 OpsDesk（`src/DataversePrototype` 暂用路径；Maintenance.Api/Teams 作为 v0/M365 附录；无 M365 依赖）；追踪表 Week19；PR |
 
-> 说明：Week17 在 v2.3 完成审批工作台、一键演示、`/api/users` 范围收窄与三张截图 + 5 步演示脚本，为阶段三演示做准备；PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
+> 说明：Week19 OpsDesk 正式开工——核心定稿（ADR-0001）、真实 JWT 登录替换演示头、工作台登录与业务分析初稿完成；71 个 v0 测试与 86 个 OpsDesk 测试全绿（合计 202）。PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
 
 ## 6. 安全注意
 

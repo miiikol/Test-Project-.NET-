@@ -212,6 +212,12 @@ namespace DataversePrototype.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("mnt_Name");
 
+                    b.Property<string>("PasswordHash")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("mnt_PasswordHash");
+
                     b.Property<string>("Role")
                         .IsRequired()
                         .HasMaxLength(20)

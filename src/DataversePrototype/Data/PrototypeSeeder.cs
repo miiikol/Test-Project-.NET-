@@ -1,11 +1,35 @@
+using DataversePrototype.Security;
+
 namespace DataversePrototype.Data;
 
 /// <summary>
-/// 原型种子：employee / engineer / admin 三个演示账号 + 8 条与 samples/powerplatform/tickets.csv 对齐的工单。
+/// 原型种子：employee / engineer / admin 三个开发账号 + 8 条与 samples/powerplatform/tickets.csv 对齐的工单。
 /// v2.1：employee 属于 Production，engineer/admin 属于 Facility，用于演示部门（BU）记录范围。
+/// Week19：账号带 PBKDF2 密码哈希，EmployeeNo 即 JWT 登录名；开发口令见 <see cref="GetDevPassword"/> 与 README。
 /// </summary>
 public static class PrototypeSeeder
 {
+    /// <summary>开发验证账号口令（与 Maintenance.Api 的 Development 账号保持一致，仅本地演示使用）。</summary>
+    public static string GetDevPassword(string employeeNo) => employeeNo switch
+    {
+        "employee" => "Employee#123",
+        "engineer" => "Engineer#123",
+        "admin" => "Admin#123",
+        _ => throw new ArgumentOutOfRangeException(nameof(employeeNo), employeeNo, "未知的开发账号")
+    };
+
+    // 三个固定开发口令的哈希只算一次，避免每个测试库重复 PBKDF2 10 万次迭代拖慢测试。
+    private static readonly Lazy<IReadOnlyDictionary<string, string>> DevPasswordHashes = new(() =>
+    {
+        var hasher = new Pbkdf2PasswordHasher();
+        return new Dictionary<string, string>
+        {
+            ["employee"] = hasher.Hash(GetDevPassword("employee")),
+            ["engineer"] = hasher.Hash(GetDevPassword("engineer")),
+            ["admin"] = hasher.Hash(GetDevPassword("admin"))
+        };
+    });
+
     public static void Seed(DataverseDbContext db)
     {
         if (db.Users.Any())
@@ -13,13 +37,15 @@ public static class PrototypeSeeder
             return;
         }
 
+        var hashes = DevPasswordHashes.Value;
         var admin = new MntUser
         {
             EmployeeNo = "admin",
             Name = "王敏",
             Email = "admin@contoso.local",
             Role = UserRole.Admin,
-            Department = "Facility"
+            Department = "Facility",
+            PasswordHash = hashes["admin"]
         };
         var engineer = new MntUser
         {
@@ -27,7 +53,8 @@ public static class PrototypeSeeder
             Name = "李强",
             Email = "engineer@contoso.local",
             Role = UserRole.Engineer,
-            Department = "Facility"
+            Department = "Facility",
+            PasswordHash = hashes["engineer"]
         };
         var employee = new MntUser
         {
@@ -35,7 +62,8 @@ public static class PrototypeSeeder
             Name = "张伟",
             Email = "employee@contoso.local",
             Role = UserRole.Employee,
-            Department = "Production"
+            Department = "Production",
+            PasswordHash = hashes["employee"]
         };
         db.Users.AddRange(admin, engineer, employee);
 

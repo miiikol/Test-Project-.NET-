@@ -1,9 +1,10 @@
 # 最终实战项目 Brief（求职作品版）
 
 - 日期：2026-12-16
-- 方向确认（2026-12-16）：**C. 全栈业务应用 / 技术顾问**——以 `Maintenance.Api` 为核心，加本地工作台、PAD 和业务分析/交付文档；**Teams/Graph mock 不作为 Must-have**（当前没有 M365 开发者/租户条件，不能为了“看起来像 M365 项目”硬塞）。
+- 方向确认（2026-12-16）：**C. 全栈业务应用 / 技术顾问**。
+- 核心修订（2026-12-16 二次确认）：检查两套代码后，**最终核心改为 `DataversePrototype` 升级为 OpsDesk**（业务内核完整：审批/范围/迁移/并发/工作台/PAD/73 测试）；`Maintenance.Api` 保留为 **v0 历史版本**与 JWT/认证代码参考；Teams/Graph 为 M365 附录/Stretch。
 - 定位：**不是毕设，是求职作品**——用一个完整、能跑、能讲清取舍的业务系统，证明你可以独立理解业务、做技术决策、交付并解释结果。
-- 当前进度：Week1–17 已完成；阶段三代码/设计证据已收口；PL-900 自测与演示视频仍后置。
+- 当前进度：Week1–18 已完成；阶段三收口 tag `v0.3-stage3-local`；PL-900 自测与演示视频仍后置。
 
 ---
 
@@ -49,36 +50,22 @@
 |---|---|---|
 | 强项 | JWT/RBAC、附件、OpenAPI/Scalar、Docker、70 测试、Teams Tab/Bot 已接 | 审批↔关闭、并发版本号、迁移、历史/审批、工作台、PAD 对账、73 测试 |
 | 缺项 | 没有审批/High 规则（需补） | `X-Demo-User` 演示认证、无附件/OpenAPI、与 Teams 未接 |
-| 适合 | 最终项目的**运营核心 / System of Record** | Power Platform 风格的**规则原型/管理台参考** |
+| 适合 | **v0 历史版本 / M365 预研参考**（领域薄，但认证/运维成熟） | **最终核心（OpsDesk）来源**：业务闭环与工作台/测试已完整 |
 
 **最终项目必须先做一个决定：唯一 System of Record 是哪一个。** 不要试图把两个后端长期并行接进同一个流程，否则数据/认证/权限会有两套真相，面试时也讲不圆。
 
-### 已选路线（C）：`Maintenance.Api` 做核心，`DataversePrototype` 做设计/规则参考
+### 最终确认（C）：`DataversePrototype` 升级为 OpsDesk 核心；`Maintenance.Api` 为 v0 / M365 参考
 
-**已确认走 C 全栈业务应用/技术顾问**：最终项目的核心是 `Maintenance.Api`（System of Record）；本地工作台、PAD、业务分析与交付文档是主线；M365 相关不作为完成条件。
+**2026-12-16 更新：在给 Week19 做计划时检查了 `Maintenance.Api` 实际代码，发现它的工单领域很薄**——`Ticket` 只有 `Id/Title/Device/Status/CreatedAt`，服务只有 Create/Update/Close，没有优先级、报修人/负责人、部门、审批、版本并发、重开、状态流转。若以它为核心，需要把 DataversePrototype 的整套领域模型迁移进去，等于重写业务核心，还要改现有 Teams/Bot 契约和 70 个测试；风险高、收益低。
 
-理由：
+因此最终选择：
 
-- 求职作品需要**真实认证/授权、OpenAPI、迁移、Docker、CI**；`Maintenance.Api` 已经具备；本地工作台用 JWT 登录即可，不依赖 Teams；
-- 审批是业务亮点，但不是重写后端的理由：把 DataversePrototype 的**High 审批、重开重审批、版本并发、错误码**作为模块迁入 `Maintenance.Api` 即可；
-- PAD 流不需要重做，只要 `Maintenance.Api` 提供一个**导出接口（CSV/Excel/JSON）**，PAD 仍负责报表/归档/高优先级清单；
-- `DataversePrototype` 保留为：
-  - Dataverse 模型与规则的“设计验证器”；
-  - 工作台 UI 的参考实现（改造成调用 `Maintenance.Api` 的本地管理台）；
-  - 低代码对比材料（为什么云端 Dataverse + Business Rule 这么设计）；
-  - 注意：它**不是**最终项目的第二个后端，不参与生产/演示主流程。
-- 代价：要往 `Maintenance.Api` 迁审批/版本等规则，并可能调整工单 DTO/状态机；这是一次真实的**演进/重构**，也是很好的面试素材。
+- **最终核心**：`DataversePrototype`（已具备审批↔关闭、重开重审批、部门范围、字段权限、Version 并发、409 子错误码、迁移、工作台、PAD 对账、73 测试），升级/品牌化为 **OpsDesk**；
+- **补齐缺口**：从 `Maintenance.Api` 复用 JWT/密码哈希/登录/角色策略（`JwtOptions`、`JwtTokenService`、`Pbkdf2PasswordHasher`、`AuthService`、`Policies`、`Roles`），加真实登录并替换 `X-Demo-User`；补 OpenAPI/Docker/交付文档；
+- **`Maintenance.Api` / Teams / Graph**：保留为 v0 历史版本与 M365 预研附录，不参与最终主流程；不做 Teams 真实集成（无租户）；
+- 为什么不是“两头都做”：C 方向不需要 Teams 集成；核心业务价值在 OpsDesk；维护两套后端只会让演示/面试叙事变乱。
 
-### 关于 M365（为什么最终项目不依赖它）
-
-- 当前没有 M365 开发者/租户订阅；Teams 真实发布、Entra/Graph/SharePoint 联调需要租户与管理员权限，硬塞进最终项目会导致“演示依赖别人租户/看起来有但跑不起来”。
-- 你前面做过的 Teams Tab/Bot/Graph mock/Playground 仍然是有价值的作品集附件：说明你理解 Teams/Graph 集成、Adaptive Card、SSO/权限设计；在 README 里作为 **“M365 集成预研/历史作品”** 列出，写清本地可跑部分与租户依赖边界即可。
-- 如果之后拿到租户，Stretch 阶段再把 Teams/Graph 适配到最终核心即可；当前 C 方向的完成标准**不包含** M365。
-- 以前预留的“Teams mock 入口”从 Must-have 移除；面试时诚实说明“做过 mock/Playground 预研，没有在真实租户上线”，比硬说做过云集成更有说服力。
-
-### 备选（未选）：如果目标岗位偏 Power Platform 业务应用/低代码
-
-反过来以 `DataversePrototype` 为核心，补 JWT/权限、附件/导出，把 PAD、Dataverse 模型、工作台作为主线。你已确认走 C，所以不按这个方向；保留作为以后转型参考。
+**旧建议（已废弃）**：之前推荐 Maintenance.Api 为核心、把审批迁入；该建议基于“Teams 已接 + JWT 成熟”，但忽略了 Maintenance.Api 工单领域过薄、而 M365 已被你明确排除。以本节的最终决策为准。
 
 ---
 
@@ -97,12 +84,12 @@
 
 ### Must-have（不做完不算闭环）
 
-1. **唯一核心 API**：`Maintenance.Api` 为 System of Record，迁入 High 审批、重开重审批、版本并发与 409 子错误码；保留 JWT/RBAC、迁移、OpenAPI/Scalar。
-2. **本地管理台**：本地 Web 入口（参考 `demo.html` 改造成 JWT 登录 + 角色视图），能看工单/历史/审批，能审批/关闭/重开，能显示错误码；不依赖 Teams。
-3. **PAD 自动化接入**：API 导出 → PAD 读 Excel/CSV → 日报 + 高优先级清单 + 归档；一键脚本可复现。
+1. **唯一核心 API**：`OpsDesk`（由 `DataversePrototype` 升级）为 System of Record，保留审批↔关闭、重开重审批、部门范围、字段权限、版本并发、409 子错误码、迁移、工作台与 PAD 对账；**补真实 JWT/RBAC 登录**（复用 `Maintenance.Api` 的认证代码）与 OpenAPI/Scalar。
+2. **本地管理台**：在现有 `/demo.html` 基础上升级为 **OpsDesk 工作台**（JWT 登录 + 角色视图），能看工单/历史/审批，能审批/关闭/重开，能显示错误码；不依赖 Teams。
+3. **PAD 自动化接入**：OpsDesk 导出接口 → PAD 读 Excel/CSV → 日报 + 高优先级清单 + 归档；一键脚本可复现。
 4. **业务分析与交付文档（C 方向核心差异）**：
    - `docs/business-analysis.md`：AS-IS/TO-BE 流程、角色与职责、痛点、规则（审批/关闭）、KPI（如关闭时长、超时未闭环）、非功能需求与验收口径；
-   - `docs/architecture.md` + ADR（4 条以上：单核心、JWT、PAD、本地优先/云待租户、为何不把 Teams 塞进来）；
+   - `docs/architecture.md` + ADR（4 条以上：OpsDesk 核心选择、Maintenance.Api 降为 v0、JWT、PAD、本地优先/云待租户、为何不依赖 Teams）；
    - `README.md` 先讲业务再讲技术；`docs/demo-runbook.md` 5 步演示与常见问题；
    - 面试可讲的“需求→取舍→交付→复盘”故事。
 5. **工程交付**：Docker Compose（或等价一键运行）、健康检查、种子/重置、CI、测试（保留并补充核心规则/集成测试）、迁移与配置说明。
@@ -110,7 +97,7 @@
 
 ### Should-have（时间允许）
 
-- 明确事务/回滚测试（迁移自 DataversePrototype 的并发与多步写经验）；
+- 明确事务/回滚测试（继承 DataversePrototype 的并发与多步写经验）；
 - 本地附件存储/归档（Maintenance.Api 已有附件 provider）；
 - 操作审计/结构化日志/请求追踪；
 - 一键重置演示数据、脚本化烟雾测试；
@@ -137,10 +124,10 @@
 
 | 周 | 目标 | 产出 |
 |---|---|---|
-| **Week18（≤1 天）** | 阶段三收口：`ACCEPTANCE_STAGE3.md`、README、tag；方向 C 已确认，定 System of Record / Must-have | 验收包 + 本 Brief 确认版 |
-| Week19 | 核心整合：`Maintenance.Api` 为 System of Record；迁入审批/版本/错误码；JWT/迁移保持可用；写业务分析初稿 | 核心 API + 迁移 + 测试 |
-| Week20 | 本地管理与操作入口：工作台 JWT 登录（复用 demo.html 风格）、角色视图、审批/关闭/重开、错误码展示 | 可演示 UI |
-| Week21 | 自动化闭环：API 导出 → PAD 日报/高优先级/归档；一键演示脚本 | 端到端流程 |
+| **Week18（≤1 天）** | 阶段三收口：`ACCEPTANCE_STAGE3.md`、README、tag；方向 C 已确认；核心修订为 OpsDesk（DataversePrototype 升级） | 验收包 + 本 Brief 确认版 |
+| Week19 | 最终项目开工：ADR（核心切换）；复用 Maintenance.Api 的 JWT/密码哈希/登录/角色策略到 OpsDesk；替换 `X-Demo-User`；工作台最小 JWT 登录；业务分析初稿；73 行为测试保持通过 | 真实登录的核心 API + ADR + 测试 |
+| Week20 | 工作台产品化：角色视图、审批/关闭/重开、错误码展示；产品名 OpsDesk 统一（可改项目名）；OpenAPI/Scalar | 可演示 UI + API 文档 |
+| Week21 | 自动化闭环：OpsDesk 导出 → PAD 日报/高优先级/归档；一键演示脚本与对账 | 端到端流程 |
 | Week22 | 工程化：Docker Compose、种子/重置、健康检查、CI、端到端测试 | 可复现交付 |
 | Week23 | 作品打磨：业务分析/架构/ADR/演示脚本、性能与安全复核；录 3–5 分钟演示视频 | 作品包 + 视频 |
 | Week24 | 缓冲与收尾：修复、面试叙事、最终 tag；PL-900 视岗位需要处理 | 最终提交 |
@@ -153,14 +140,14 @@
 
 - `README.md`：业务场景/角色/流程 → 架构图 → 如何运行 → 演示路径 → 测试/CI → 设计取舍 → 边界；
 - `docs/business-analysis.md`：AS-IS/TO-BE、角色矩阵、业务规则、KPI、验收口径（C 方向的硬通货）；
-- `docs/architecture.md` + `docs/adr/`（至少 4 条决策：单核心、JWT、PAD、本地优先/云待租户、为何不依赖 Teams）；
+- `docs/architecture.md` + `docs/adr/`（至少 4 条决策：为何选择 OpsDesk/DataversePrototype 为核心、为何 Maintenance.Api 降为 v0、JWT 认证、PAD、本地优先/云待租户、为何不依赖 Teams）；
 - 一条命令演示 + 5 步操作脚本；
 - 测试报告与 CI 链接；关键截图；3–5 分钟视频；
 - 真实问题复盘（可以来自你的实际经历）：
   - PAD 断点导致误判、Excel 表头开关导致 0 列、CSV 少表头；
   - 审批关联合规（Pending/Rejected 不能关闭）与重开重新审批；
   - 并发版本号解决静默覆盖、TicketNumber 唯一冲突重试；
-  - 为什么最终选 `Maintenance.Api` 作系统记录、`DataversePrototype` 作设计参考；
+  - 审阅代码后发现 Maintenance.Api 领域太薄，果断把核心切到 DataversePrototype，并复用前者认证代码补齐 JWT——一次基于证据的架构纠偏；
   - 为什么没有把 Teams/Graph 硬塞进最终项目（无租户、避免假集成）——这是 C 方向“技术顾问”判断力的体现。
 - 边界清单（诚实但主动）：本地优先、租户就绪；M365 仅为历史预研/附录；哪些是真实跑通。
 
@@ -168,7 +155,7 @@
 
 ## 7. 面试表达模板
 
-> “这是一个设备维保工单闭环平台。业务上从报修、派单、处理、审批到关闭和日报归档，我把原来的电话/Excel 流程做成可审计系统。技术上核心是 .NET 10 Minimal API + EF Core + SQLite/PostgreSQL + JWT/RBAC，审批与并发规则有测试保证；管理台是我自己做的本地 Web 应用；自动化用 Power Automate Desktop 读取导出文件生成日报和高优先级清单。前面我还做过 Teams/Graph 的 mock/Playground 预研，但因为这个作品没有企业租户，我没有把真实 Teams 集成硬塞进来，而是把 M365 相关设计作为附录/未来扩展写清楚。最大的取舍是：我没有为了技术栈看起来多而做两套系统，而是把规则收敛到一个核心服务，再用本地 PAD 和业务文档完成闭环。这个项目让我能独立从业务梳理、建模、接口、测试、部署到演示完整负责。”
+> “这是一个设备维保工单闭环平台 OpsDesk。业务上从报修、派单、处理、审批到关闭和日报归档，我把原来的电话/Excel 流程做成可审计系统。技术上核心是 .NET 10 Minimal API + EF Core + SQLite/PostgreSQL + JWT/RBAC，审批、范围、并发规则有 73+ 个测试保证；管理台是我自己做的本地 Web 应用；自动化用 Power Automate Desktop 读取导出文件生成日报和高优先级清单。项目早期我做过 Maintenance.Api + Teams/Graph mock 的 v0，但审阅代码后发现它工单领域太薄，就把业务规则沉淀到 DataversePrototype，最终以它为核心升级成 OpsDesk，并复用 v0 的 JWT/认证代码补齐真实登录；M365 因无租户只作为附录/未来扩展。最大的取舍是：我没有为了技术栈看起来多而保留两套后端，而是把规则收敛到一个核心服务，再用本地 PAD 和业务文档完成闭环。这个项目让我能独立从业务梳理、建模、接口、测试、部署到演示完整负责。”
 
 ---
 
@@ -176,8 +163,8 @@
 
 你已确认：**C. 全栈业务应用 / 技术顾问**，并明确当前没有 M365 开发者/租户订阅。因此本 Brief 按以下口径冻结：
 
-- **核心**：`Maintenance.Api` 为 System of Record，迁入审批/版本/错误码；
-- **界面**：本地管理工作台（JWT 登录），不依赖 Teams；
+- **核心**：`DataversePrototype` 升级为 **OpsDesk**（System of Record）；从 `Maintenance.Api` 复用 JWT/登录/角色策略补齐真实认证；`Maintenance.Api` 保留为 v0/M365 预研；
+- **界面**：OpsDesk 本地管理工作台（JWT 登录），不依赖 Teams；
 - **自动化**：PAD 导出/日报/高优先级/归档；
 - **交付亮点**：业务分析、架构/ADR、端到端演示、诚实边界；
 - **M365**：只作为历史预研/附录与 Stretch，不作为 Must-have；

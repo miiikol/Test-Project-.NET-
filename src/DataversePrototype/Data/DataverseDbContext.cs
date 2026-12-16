@@ -24,6 +24,7 @@ public sealed class DataverseDbContext(DbContextOptions<DataverseDbContext> opti
         user.Property(u => u.Email).HasColumnName("mnt_Email").IsRequired().HasMaxLength(200);
         user.Property(u => u.Role).HasColumnName("mnt_Role").HasConversion<string>().IsRequired().HasMaxLength(20);
         user.Property(u => u.Department).HasColumnName("mnt_Department").IsRequired().HasMaxLength(100);
+        user.Property(u => u.PasswordHash).HasColumnName("mnt_PasswordHash").IsRequired().HasMaxLength(200);
         user.HasIndex(u => u.EmployeeNo).IsUnique();
 
         var ticket = modelBuilder.Entity<MntTicket>();

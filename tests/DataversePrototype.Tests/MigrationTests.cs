@@ -40,6 +40,10 @@ public sealed class MigrationTests
                 var ticketColumns = await QueryRowsAsync(db, "PRAGMA table_info('mnt_Ticket')");
                 Assert.Contains(ticketColumns, r => r[1] == "mnt_Version");
 
+                // Week19：JWT 登录密码哈希列
+                var userColumns = await QueryRowsAsync(db, "PRAGMA table_info('mnt_User')");
+                Assert.Contains(userColumns, r => r[1] == "mnt_PasswordHash");
+
                 // 外键删除行为：Requester Restrict、Assignee SetNull、History/Approval Restrict
                 var ticketFks = await QueryRowsAsync(db, "PRAGMA foreign_key_list('mnt_Ticket')");
                 Assert.Contains(ticketFks, r => r[2] == "mnt_User" && r[3] == "mnt_RequesterId" && (r[6] == "RESTRICT" || r[6] == "NO ACTION"));
@@ -57,6 +61,7 @@ public sealed class MigrationTests
                 Assert.Equal(3, await db.Users.CountAsync());
                 Assert.Equal(8, await db.Tickets.CountAsync());
                 Assert.Equal(3, await db.Approvals.CountAsync());
+                Assert.All(await db.Users.ToListAsync(), u => Assert.StartsWith("PBKDF2$", u.PasswordHash));
             }
         }
         finally
