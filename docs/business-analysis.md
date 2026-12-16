@@ -1,9 +1,9 @@
-# OpsDesk 业务分析（v1，Week20 更新）
+# OpsDesk 业务分析（v1.1，Week21 更新）
 
-- 日期：2026-12-16（Week19 初稿；Week20 补充导出字段映射与产品化验收）
+- 日期：2026-12-16（Week19 初稿；Week20 补充导出字段映射；Week21 补充 PAD 实时导出闭环）
 - 范围：设备维保工单闭环平台 OpsDesk（核心 API：`src/OpsDesk.Api`，Week20 起统一命名）
-- 状态：初稿 + Week20 补充；后续在 Week21–23 随 PAD 实时导出/工程化继续补齐
-- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)
+- 状态：初稿 + Week20/21 补充；后续在 Week22–23 随工程化/作品文档继续补齐
+- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)
 
 ## 1. 业务背景与目标
 
@@ -49,8 +49,10 @@
       └─ Admin 降级 High→Medium/Low → 取消待审批（Cancelled），按普通工单关闭
   → Admin 关闭（409 细分：approval_pending / approval_rejected / approval_missing；关闭后锁定关键字段）
   → 关闭后发现新问题 → Admin 重开 High：自动新建 Pending（旧审批留审计），再次关闭须重新审批；重开 Medium/Low 可直接关闭
-  → PAD 读取导出/CSV 生成日报（当日新建/关闭/未闭环）与高优先级未闭环清单（当前 #1/#5/#7）
-  → 本地归档（后续：导出/附件/通知）
+  → Admin JWT 导出 GET /api/exports/tickets.csv → exports\opsdesk-tickets.csv（Week21 已实现）
+  → PAD 读实时导出生成日报（6/2/2/2/3/5 + 6 行明细）与高优先级未闭环清单（#1/#5/#7）
+  → 归档导出源文件 archive\opsdesk-tickets-2026-12-13.csv（verify-pad-live.ps1 验收 PASS）
+  → 本地附件/通知归档仍为后续项（M365 作为 Stretch）
 ```
 
 ## 4. 角色与权限矩阵
@@ -125,15 +127,15 @@
 | `department`（追加第 9 列） | `mnt_Ticket.mnt_Department`（创建时报修人部门） | 日报「部门」列 / 过滤 | 部门维度新建/关闭/未闭环分组 KPI |
 | `approvalRequired`（追加第 10 列） | `mnt_Ticket.mnt_ApprovalRequired`（`true/false`） | 审批合规分析 | 需审批工单数、High 待审批清单（后续） |
 
-**PAD 流 ↔ 导出列映射（Week21 接入时不变）**：
+**PAD 流 ↔ 导出列映射（Week21 已接入：PAD 读 OpsDesk 实时导出 `exports\opsdesk-tickets.csv`）**：
 
-| PAD 流 | 读取的导出列 | 过滤/汇总口径 | 样例（2026-12-13 种子） |
+| PAD 流 | 读取的导出列 | 过滤/汇总口径 | 样例（2026-12-13 全新种子） |
 | --- | --- | --- | --- |
-| High 未闭环清单（`verify-pad-high-open.ps1` / `PadCsvConsistencyTests`） | `ticketId,title,device,status,priority,createdAt,closedAt,closedBy` | 导出参数 `priority=High`，再筛选 `status != Closed`，按 `ticketId` 排序 | `1,5,7`（与现有 PAD CSV 对账一致） |
-| 日报 | `ticketId,status,priority,createdAt,closedAt,department` | `createdAt` 日期=报告日 → 当日新建；`closedAt` 日期=报告日 → 当日关闭；`status != Closed` → 未闭环；`priority=High && status != Closed` → High 未闭环 | 当日新建 6、当日关闭 3、未闭环 5、High 未闭环 1,5,7 |
-| 归档 | 全部 10 列 | 全量导出，按 `ticketId` 排序 | 8 行（管理员全量） |
+| High 未闭环清单（`HighPriorityOpenTickets_Live`，Week21 CSV 版） | 全部 10 列（筛选按列名：`priority`、`status`；输出保留 10 列） | 筛选 `priority = High` 再筛 `status <> Closed`，按源顺序输出；归档导出源文件 | `1,5,7`（3 行 + 表头，归档 `archive\opsdesk-tickets-2026-12-13.csv`）；旧 `verify-pad-high-open.ps1` / `PadCsvConsistencyTests` 仍可对账输出 CSV 与 API |
+| 日报（`TicketDailyReport`，第 1 个 CSV 读取改为 `exports\opsdesk-tickets.csv`） | `ticketId,status,priority,createdAt,closedAt,department`（多出的 2 列按列名筛选不受影响） | `createdAt` 日期=报告日 → 当日新建；`closedAt` 日期=报告日 → 当日关闭；`status != Closed` → 未闭环；`priority=High && status != Closed` → High 未闭环 | 当日新建 6（#2/#4/#5/#6/#7/#8）、状态分布 2/2/2、当日关闭 3、未闭环 5、High 未闭环 1,5,7 |
+| 归档 | 导出源文件全部 10 列 | PAD 复制 `exports\opsdesk-tickets.csv` 到 `archive` 并重命名带日期 | `archive\opsdesk-tickets-2026-12-13.csv`（8 行 + 表头） |
 
-> 契约边界：本周不改 PAD 流（仍读静态 xlsx/csv）；Week21 把 PAD 输入切换为 OpsDesk 实时导出（脚本先导出文件或直接读取导出接口），并做端到端对账。导出仅 Admin，Employee/Engineer 返回 403 `forbidden`；无 token 返回 401 `unauthorized` + `WWW-Authenticate: Bearer`。
+> 端到端验收（Week21 已实现）：`run-local-demo.ps1` 负责构建/启动/对账/导出（默认导出后停 API）；PAD 两条流由人在 Power Automate Desktop 手动运行；`verify-pad-live.ps1` 自动校验导出 10 列/8 行、日报 6/2/2/2/3/5 + 6 行明细、高优先级 10 列/3 行（1,5,7）与归档存在，输出 `PAD_LIVE: PASS`。详见 [docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)。PAD 是桌面 GUI 流，不放入 CI；旧 `samples\powerplatform\*.csv/xlsx` 与旧 Excel 流保留作样例与历史证据。导出仅 Admin，Employee/Engineer 返回 403 `forbidden`；无 token 返回 401 `unauthorized` + `WWW-Authenticate: Bearer`。
 
 ## 7. 非功能需求
 
@@ -142,11 +144,11 @@
 | 身份与安全 | 真实登录、密码哈希、JWT 校验、401/403 ProblemDetails | PBKDF2-HMACSHA256（10 万次迭代 + 随机盐 + 固定时间比较）；JWT HS256 校验 issuer/audience/签名/有效期；密钥仅 User Secrets/环境变量；`X-Demo-User` 已移除 |
 | 数据与迁移 | 空库可迁移建四表/索引/外键；迁移文件入库 | EF Core 迁移 `InitialCreate` + `AddUserPasswordHash`；启动 `Database.Migrate()`；`MigrationTests` 校验建库结果 |
 | 并发与一致性 | 不静默覆盖；编号不重复 | `mnt_Version` 乐观并发；编号唯一索引 + 清理跟踪重试；服务内多步写为单次 `SaveChanges` 语义（显式事务列入 Should-have） |
-| 可复现 | 一条命令启动/迁移/健康检查/对账/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥）；`tests/OpsDesk.Tests` 95 个 + 全解决方案 211 个离线测试 |
+| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，含 STEP 5 实时导出；默认导出后停 API）；`tests/OpsDesk.Tests` 95 个 + 全解决方案 211 个离线测试 |
 | 错误可解释 | ProblemDetails + 409 子错误码 | `approval_pending`/`approval_rejected`/`approval_missing`/`concurrency_conflict`/`ticket_number_conflict`/`invalid_credentials`/`unauthorized`/`forbidden` |
 | 审计 | 关键动作留痕 | `mnt_TicketHistory` + `mnt_Approval` 全量记录 |
 | 本地优先/无租户 | 不依赖 M365 租户；不伪造云端结果 | M365/Graph/Teams 仅附录/Stretch；真实 Dataverse/Power Platform 待租户 |
-| 自动化分析 | PAD 可读取导出接口生成日报/清单 | `GET /api/exports/tickets.csv`（10 列固定契约，与管理范围/过滤一致）+ PAD 原生/脚本/Excel 三条流 + `verify-pad-high-open.ps1` + `PadCsvConsistencyTests`；Week21 切换 PAD 读实时导出 |
+| 自动化分析 | PAD 读 OpsDesk 实时导出生成日报/清单/归档 | `export-opsdesk-tickets.ps1`（Admin JWT → `exports\opsdesk-tickets.csv`，10 列/8 行）→ PAD `TicketDailyReport`（6/2/2/2/3/5 + 6 行）与 `HighPriorityOpenTickets_Live`（3 行 1,5,7 + 归档）→ `verify-pad-live.ps1` PASS；旧 Excel v1 流保留 |
 | 可观测性/运维 | 健康检查、日志、OpenAPI/Scalar、后续 Docker | `/health` 匿名；`/openapi/v1.json` + `/scalar/v1` 可用并声明 JWT Bearer（本地/演示用）；Docker 列入 Week22 |
 
 ## 8. 验收口径（当前迭代）
@@ -157,7 +159,8 @@
 - 工作台（Week20 产品化）：`/demo.html` 登录框 → token 存 `sessionStorage` → 所有 API 请求带 `Authorization: Bearer`；顶部仪表概览（High+未闭环 3 / 需审批未闭环 3 / 可见工单 8 或 4 / 角色范围）；admin 可见 High+未闭环 `#1/#5/#7`，关闭 Pending 显示 `409 approval_pending`，审批后可关闭；employee 登录仅见自己 4 条、操作按钮禁用且说明原因；Admin 顶部可点击「导出 CSV」（`GET /api/exports/tickets.csv`）；401 过期自动清会话回登录页并提示；退出登录清空 sessionStorage。
 - 导出接口（Week20）：`GET /api/exports/tickets.csv` 仅 Admin 200（`text/csv; charset=utf-8`，表头固定 10 列，UTF-8 BOM，`Content-Disposition` 文件名 `opsdesk-tickets-<yyyyMMdd>.csv`）；无 token 401；Employee/Engineer 403；支持 `status`/`priority`/`department` 过滤；种子全量 8 行、High+Open 为 `1,5,7`。
 - OpenAPI/Scalar（Week20）：`GET /openapi/v1.json`（匿名 200，含 `OpsDesk API` 与 `Bearer` securityScheme/securityRequirement）；`GET /scalar/v1`（匿名 200 HTML）；`/health` 匿名；`/api/*` 仍要求 Bearer。
-- 一键演示：`scripts/run-local-demo.ps1` 自动以随机开发密钥启动、健康检查、`/demo.html` 200、JWT 登录后 PAD 对账 PASS `1,5,7`，默认退出清理进程；Week20 改名后仍 PASS。
+- 一键演示（Week21）：`scripts/run-local-demo.ps1` 自动以随机开发密钥启动、健康检查、`/demo.html` 200、JWT 登录后 PAD 对账 PASS `1,5,7`、STEP 5 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`），默认导出后停止并清理 API 进程；`-KeepRunning` 保留 API。
+- PAD 实时闭环（Week21）：在 Power Automate Desktop 手动运行 `TicketDailyReport` 与 `HighPriorityOpenTickets_Live`（均读 `exports\opsdesk-tickets.csv`），产出 `daily-report-2026-12-13.md`（6/2/2/2/3/5 + 6 行明细 #2/#4/#5/#6/#7/#8）、`high-priority-open-2026-12-13.csv`（10 列/3 行 1,5,7）与 `archive\opsdesk-tickets-2026-12-13.csv`；`scripts/verify-pad-live.ps1` 输出 `PAD_LIVE: PASS`；PAD 桌面 GUI 不进 CI。
 
 ## 9. 风险与未决问题
 
@@ -170,16 +173,25 @@
 | 部门/权限为文本近似 | `mnt_Department` + 服务层范围 | 云端可映射 Business Unit/安全角色 |
 | 附件/归档/通知 | 原型未包含附件；通知/归档待租户或本地化 | Week20 已提供 CSV 导出用于外部归档；附件/通知仍待租户或 Week22+ 评估；M365 作为 Stretch |
 | 旧库 `PasswordHash` 为空无法登录 | 迁移新增列默认空 | 本地删旧库重建或重跑种子；文档说明 |
-| KPI 自动化仅在 PAD（静态文件输入） | Week20 已固定导出契约；PAD 仍读静态 xlsx/csv | Week21 切换 PAD 读 OpsDesk 实时导出并端到端对账；审批等待/重审次数列后续扩展 |
-| 导出仅 Admin | 本周按要求限制 Admin；Engineer 本部门导出未开 | Week21+ 视 PAD 需求评估 Engineer 本部门范围导出 |
+| PAD 实时导出已接通，但 PAD 为桌面 GUI 流 | Week21 `TicketDailyReport` / `HighPriorityOpenTickets_Live` 读 `exports\opsdesk-tickets.csv`；`verify-pad-live.ps1` 自动验收；日期/输出名仍硬编码 2026-12-13 | 不放入 CI、不由脚本自动触发；每天运行需将日期/文件名改为变量；数据可复现依赖全新 DB 种子 |
+| KPI 自动化仅日报与 High 清单 | 实时导出已支持 createdAt/closedAt/status/priority/department；审批等待/重审次数列尚未导出 | Week22+ 按需扩展导出列或聚合接口 |
+| 导出仅 Admin | 本周按要求限制 Admin；Engineer 本部门导出未开 | 视 PAD 需求评估 Engineer 本部门范围导出 |
 | OpenAPI/Scalar 映射在本地常开 | 本地/演示用，未做生产环境开关与鉴权 | 生产化时按环境开关；Week22 工程化评估 |
 | PL-900 自测与演示视频 | 后置 | 最终阶段视岗位需要处理 |
 
-## 10. 下一迭代建议（Week21）
+## 10. 下一迭代建议（Week22）
 
-1. PAD 实时接入：把 PAD 高优先级流与日报流的输入从静态 xlsx/csv 换成 `GET /api/exports/tickets.csv`（导出脚本/流参数化），做端到端对账。
-2. 一键演示扩展：起 OpsDesk → 登录导出 → PAD 流 → 日报/高优先级/归档 → 对账。
-3. 工程化（Week22）：Docker Compose、显式事务/回滚测试、登录限流/失败锁定、导出的关键字段扩展（如审批等待时长）。
+1. 工程化收口：Docker/Compose 一键起 OpsDesk、健康检查、种子/重置脚本、显式事务/回滚测试。
+2. 安全边界：OpenAPI/Scalar 环境开关评估、登录限流/失败锁定、刷新令牌评估。
+3. 导出/校验增强：可选把导出脚本参数化（status/priority/department）供 PAD 按需使用；审批等待时长等列扩展。
+4. 作品化（Week23）：作品文档、5–8 分钟演示视频与面试叙事；PL-900 自测按岗位需要处理。
+
+### Week21 变更记录（2026-12-16）
+
+- 新增 `scripts/export-opsdesk-tickets.ps1`（admin JWT → `/api/exports/tickets.csv` → `exports\opsdesk-tickets.csv`，校验 10 列/8 行，不落密钥）与 `scripts/verify-pad-live.ps1`（导出/日报/高优先级/归档校验，`PAD_LIVE: PASS`）。
+- `run-local-demo.ps1` 升级为 5 步（新增 STEP 5 实时导出；默认导出后停 API，`-KeepRunning` 保留）；PAD 两条流在控制台手动运行，不伪造自动触发。
+- PAD `TicketDailyReport` 第 1 个 CSV 读取改读 `exports\opsdesk-tickets.csv`（输出 6/2/2/2/3/5 + 6 行）；新建 `HighPriorityOpenTickets_Live` 读同一导出，输出 10 列/3 行（1,5,7）并归档 `archive\opsdesk-tickets-2026-12-13.csv`；旧 Excel 流保留为 v1 证据。
+- `.gitignore` 忽略 `exports/`；新增 `docs/opsdesk-pad-e2e.md`；截图 `opsdesk-pad-daily-live.png`、`opsdesk-pad-high-live.png`；测试保持 95/95 与 211/211，CI 绿。
 
 ### Week20 变更记录（2026-12-16）
 

@@ -178,9 +178,9 @@ ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,app
 | ![409 approval_pending](images/demo-workbench-409-approval-pending.png) | 直接关闭 `#1` → 红色结果区显示 `409 approval_pending` |
 | ![关闭成功](images/demo-workbench-closed.png) | 审批通过后再关闭 → `HTTP 200 关闭工单成功`，状态 `Closed` |
 
-## 8. 一键演示脚本 `scripts/run-local-demo.ps1`（v2.3/v2.4）
+## 8. 一键演示脚本 `scripts/run-local-demo.ps1`（v2.3/v2.4/Week21）
 
-一条命令完成：构建核心 → 用全新空 SQLite 库启动 API（`Database.Migrate()` + 幂等种子，自动生成仅本次进程使用的随机 `Jwt__SigningKey`）→ `/health` → 检查 `/demo.html` HTTP 200 → 以 admin 登录 JWT 后运行 PAD ↔ API 对账脚本并断言 `1,5,7` PASS → 打印工作台地址：
+一条命令完成 5 步：构建核心 → 用全新空 SQLite 库启动 API（`Database.Migrate()` + 幂等种子，自动生成仅本次进程使用的随机 `Jwt__SigningKey`）→ `/health` + 检查 `/demo.html` HTTP 200 → 以 admin 登录 JWT 后运行 PAD ↔ API 对账脚本并断言 `1,5,7` PASS → **admin 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`）** → 打印工作台与 PAD 下一步提示；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留：
 
 ```powershell
 # 默认：演示完成后自动停止 API 进程（退出码 0=成功，1=失败）
@@ -193,22 +193,30 @@ powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -Port 18090 -Configuration Release
 ```
 
-实测输出（默认模式，退出码 0；Week19 已用 JWT 登录执行对账）：
+实测输出（Week21 默认模式，退出码 0；含 STEP 5 实时导出；PAD 两条流随后在桌面控制台手动运行）：
 
 ```text
-STEP 1/4: building DataversePrototype ...
-STEP 2/4: starting API on a fresh empty database (EF Core Migrate + seed) ...
+STEP 1/5: building OpsDesk.Api ...
+STEP 2/5: starting API on a fresh empty database (EF Core Migrate + seed) ...
 HEALTH: http://127.0.0.1:18090/health -> Healthy
-DB: C:\Users\LENOVO~1\AppData\Local\Temp\dataverse-demo-0e299e88d7a04fdebb1f6e6c75cc267a.db
-STEP 3/4: checking /demo.html ...
+DB: C:\Users\LENOVO~1\AppData\Local\Temp\opsdesk-demo-a554717822b44e3c8dcf3e351d6b5022.db
+STEP 3/5: checking /demo.html ...
 PAGE: http://127.0.0.1:18090/demo.html -> HTTP 200
-STEP 4/4: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...
+STEP 4/5: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...
 CSV ids: 1,5,7
 API ids: 1,5,7
 PASS: PAD CSV and API High+unclosed match expected 1,5,7
 RECONCILE: PASS
+STEP 5/5: exporting live tickets via JWT (/api/exports/tickets.csv) ...
+LOGIN: admin -> Bearer JWT (expires 2026-12-16T13:20:50.9916897Z)
+EXPORT: D:\work\dotnet-m365-learning\exports\opsdesk-tickets.csv (rows=8, cols=10, bytes=823, bom=true)
+HEADER: ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired
+EXPORT_OK
+EXPORT: PASS
+PAD_NEXT: run TicketDailyReport and HighPriorityOpenTickets_Live in Power Automate Desktop (they read ...\exports\opsdesk-tickets.csv), then run: powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1
+NOTE: PAD desktop flows are manual GUI steps; this script never triggers PAD. Data is deterministic only on a fresh DB/seed.
 WORKBENCH: http://127.0.0.1:18090/demo.html
-CLEANUP: API process stopped (PID=22536)
+CLEANUP: API process stopped (PID=21864)
 ```
 
 `-KeepRunning` 模式实测：脚本退出后 `GET /health` 仍返回 `Healthy`，并打印 `KEEP: API still running (PID=...)`。
@@ -234,15 +242,19 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1 -Usern
 通过 `WebApplicationFactory` 调 API（admin 身份 `GET /api/tickets?priority=High` 过滤未闭环），断言 CSV 与 API 两边均为 `[1,5,7]`，
 随 `dotnet test` 自动执行，无需手工启动 API。
 
-## 10. 5 步演示脚本（Week19 OpsDesk 登录版）
+**Week21 实时闭环**——`scripts/export-opsdesk-tickets.ps1`（admin JWT → `exports\opsdesk-tickets.csv`，10 列/8 行，校验表头/行数，不落密钥）与 `scripts/verify-pad-live.ps1`（校验导出 10 列/8 行、日报 6/2/2/2/3/5 + 6 行明细、高优先级 10 列/3 行 1,5,7、归档 `archive\opsdesk-tickets-2026-12-13.csv`，输出 `PAD_LIVE: PASS`）；PAD 两条流（`TicketDailyReport`、`HighPriorityOpenTickets_Live`）在 Power Automate Desktop 手动运行，详见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)。
 
-前置：执行 `powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning`，记下输出的 `WORKBENCH` 地址（默认 `http://127.0.0.1:18090/demo.html`）。
+## 10. 5 步演示脚本（Week20/21 OpsDesk 产品化 + PAD 实时闭环）
 
-1. **启动与自检**：脚本完成迁移启动、健康检查、工作台 200、以 admin 登录 JWT 后 PAD↔API 对账 PASS（`1,5,7`），并打印工作台地址；`-KeepRunning` 保留 API。
-2. **admin 登录与列表**：打开工作台，在登录框输入 `admin / Admin#123`；登录后左侧「High + 未闭环（期望 #1 / #5 / #7）」chips 显示 `#1 #5 #7`，自动选中 `#1`（High + Open + Pending 审批），右上显示 `admin（王敏 · Admin · Facility）`。截图：[demo-workbench-admin.png](images/demo-workbench-admin.png)。
-3. **直接关闭被拦截**：保持 `#1`，点「关闭工单」→ 红色结果区显示 `409 approval_pending`（审批未通过（Pending）的 High 工单不能关闭）。截图：[demo-workbench-409-approval-pending.png](images/demo-workbench-409-approval-pending.png)。
-4. **审批通过后关闭**：点「审批通过」（审批记录变 `Approved`，版本递增），再点「关闭工单」→ 绿色 `HTTP 200 关闭工单成功：工单 #1 状态 Closed`，`ClosedAt` 有值，`#1` 从 High + 未闭环列表消失（剩 `#5 #7`）。截图：[demo-workbench-closed.png](images/demo-workbench-closed.png)。
-5. **重开与角色范围**：点「重开工单」→ 工单回到 `Open`、自动新建 `Pending` 审批并写入历史（再次关闭会 409）；点「退出登录」后用 `employee / Employee#123` 登录，仅见自己 4 条、操作按钮禁用，`engineer` 仅见本部门未闭环；JWT 身份决定列表与 `/api/users` 范围。可选：对 High 工单先「审批驳回」→ 关闭得到 409 `approval_rejected` → 点「重新发起审批」生成新 `Pending`。
+前置：执行 `powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning`，记下输出的 `WORKBENCH` 地址（默认 `http://127.0.0.1:18090/demo.html`）；脚本同时导出 `exports\opsdesk-tickets.csv`（8 行/10 列）供 PAD 读取。
+
+1. **启动、自检与导出**：脚本完成迁移启动、健康检查、工作台 200、以 admin 登录 JWT 后 PAD↔API 对账 PASS（`1,5,7`）、STEP 5 实时导出（`EXPORT: PASS`），并打印工作台与 PAD 下一步；`-KeepRunning` 保留 API。
+2. **admin 登录与列表**：打开工作台，在登录框输入 `admin / Admin#123`；登录后顶部仪表显示 High + 未闭环 3（`#1 #5 #7`）、需审批 3、可见工单 8，左侧 chips 为 `#1 #5 #7`，自动选中 `#1`，右上显示 `admin（王敏 · Admin · Facility）`。截图：[opsdesk-admin-dashboard.png](images/opsdesk-admin-dashboard.png)。
+3. **直接关闭被拦截**：保持 `#1`，点「关闭工单」→ 红色结果区显示 `409 approval_pending`（审批未通过（Pending）的 High 工单不能关闭）。截图：[opsdesk-approval-409.png](images/opsdesk-approval-409.png)。
+4. **审批通过后关闭**：点「审批通过」，再点「关闭工单」→ 绿色 `HTTP 200 关闭工单成功：工单 #1 状态 Closed`，`ClosedAt` 有值，`#1` 从 High + 未闭环列表消失（剩 `#5 #7`）。
+5. **重开与角色范围**：点「重开工单」→ 工单回到 `Open`、自动新建 `Pending` 审批（再次关闭会 409）；点「退出登录」后用 `employee / Employee#123` 登录，仅见自己 4 条、操作按钮禁用并显示原因、无导出按钮（截图 [opsdesk-employee-view.png](images/opsdesk-employee-view.png)）；Admin 可点「导出 CSV」下载当前导出。可选：对 High 工单先「审批驳回」→ 关闭得到 409 `approval_rejected` → 点「重新发起审批」生成新 `Pending`。
+
+**PAD 实时闭环（Week21，第 6 步，可单独演示）**：`run-local-demo.ps1` 默认模式（全新 DB）导出后停 API → 在 Power Automate Desktop 手动运行 `TicketDailyReport` 与 `HighPriorityOpenTickets_Live`（均读 `exports\opsdesk-tickets.csv`）→ 运行 `powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1` → `PAD_LIVE: PASS`；完整步骤与限制见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)。
 
 ## 11. 运行与测试
 
@@ -330,6 +342,23 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
 | `PadCsvConsistencyTests` | 1 | PAD Excel 流输出 CSV（`#1/#5/#7`）与 admin 调 API `High + 未闭环` 结果一致，随 `dotnet test` / CI 自动执行 |
 
 ## 13. 本机冒烟记录
+
+### Week21（2026-12-16，PAD 实时导出闭环）
+
+- 测试：`tests/OpsDesk.Tests` **95/95**；全解决方案 **211/211**（无 C# 变更；PAD 输出由脚本校验）。
+- `run-local-demo.ps1`（默认模式，退出码 0）：STEP 1/5～STEP 5/5 完成，`RECONCILE: PASS`、`EXPORT: ...exports\opsdesk-tickets.csv (rows=8, cols=10, bytes=823, bom=true)`、`EXPORT_OK`、`EXPORT: PASS`、`CLEANUP` 正常。
+- `verify-pad-live.ps1`（退出码 0）：
+
+```text
+PASS: export CSV: 10 columns / 8 rows (D:\work\dotnet-m365-learning\exports\opsdesk-tickets.csv)
+PASS: daily report: 6/2/2/2/3/5 + 6 detail rows (2,4,5,6,7,8)
+PASS: high priority CSV: 10 columns / 3 rows / ticketIds 1,5,7
+PASS: archive: opsdesk-tickets-2026-12-13.csv exists (10 columns / 8 rows)
+PAD_LIVE: PASS
+```
+
+- PAD 运行截图：`docs/images/opsdesk-pad-daily-live.png`（TicketDailyReport 读实时导出）、`docs/images/opsdesk-pad-high-live.png`（HighPriorityOpenTickets_Live）。
+- 实时流产出：`daily-report-2026-12-13.md`（6/2/2/2/3/5 + 6 行明细 #2/#4/#5/#6/#7/#8）、`high-priority-open-2026-12-13.csv`（10 列/3 行 1,5,7）、`archive\opsdesk-tickets-2026-12-13.csv`（10 列/8 行）。
 
 ### Week20（2026-12-16，v2.5 / OpsDesk 产品化）
 
@@ -481,8 +510,9 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 - **审计**：原型没有 Dataverse 的 Audit History / 列级审计开关；历史表只记录业务动作。
 - **项目命名**：Week20 已统一改名为 `src/OpsDesk.Api`、`tests/OpsDesk.Tests`、数据库 `opsdesk.db`；历史 Week19 验收记录中的旧名 `DataversePrototype` 保留说明，不改变当时事实。
 - **OpenAPI/Scalar（v2.5）**：仅本地/演示用，未按生产环境关停或加鉴权；Scalar UI 需手动在 Authorize 填 Bearer token（无 OAuth 登录流）；生产化时按环境开关并评估暴露面。
-- **CSV 导出（v2.5）**：仅 Admin；未含审批等待时长/驳回次数列（审批表未导出）；`closedBy` 由历史表推导（种子/正常关闭来自 `Closed` 历史，直接改库或缺失历史时为空）；导出为全量内存生成，适合当前 8 条演示数据，大数据量应改为流式输出。PAD 端到端接入留待 Week21。
-- **后续**：真实云端 Dataverse 落地仍「待租户」；PL-900 自测与演示视频后置；阶段三可复用 v2.5 工作台（登录+仪表+导出）、一键演示脚本、新三张截图与 5 步演示步骤。
+- **CSV 导出（v2.5）**：仅 Admin；未含审批等待时长/驳回次数列（审批表未导出）；`closedBy` 由历史表推导（种子/正常关闭来自 `Closed` 历史，直接改库或缺失历史时为空）；导出为全量内存生成，适合当前 8 条演示数据，大数据量应改为流式输出。PAD 端到端接入已于 Week21 完成（见下条与 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)）。
+- **PAD 实时导出（Week21）**：`exports\opsdesk-tickets.csv` 为生成物（`.gitignore` 忽略）；PAD `TicketDailyReport` / `HighPriorityOpenTickets_Live` 为桌面 GUI 流，需人工在 Power Automate Desktop 运行，不放入 CI、不由脚本自动触发；日期/文件名硬编码 2026-12-13；数据可复现依赖全新 DB 种子（工作台修改工单后需重新运行 `run-local-demo.ps1`）。旧 `samples\powerplatform\*.csv/xlsx` 与旧 Excel 流保留作样例/历史证据。
+- **后续**：真实云端 Dataverse 落地仍「待租户」；PL-900 自测与演示视频后置；阶段三可复用 v2.5 工作台（登录+仪表+导出）、一键演示脚本、新三张截图与 5 步演示步骤；PAD 端到端见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)。
 
 ## 15. 关联
 
@@ -493,4 +523,5 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 - 对账脚本：`scripts/verify-pad-high-open.ps1`；一键演示：`scripts/run-local-demo.ps1`；CI 对账测试：`tests/OpsDesk.Tests/PadCsvConsistencyTests.cs`
 - 工作台：`src/OpsDesk.Api/wwwroot/demo.html`；截图：`docs/images/opsdesk-admin-dashboard.png`、`docs/images/opsdesk-approval-409.png`、`docs/images/opsdesk-employee-view.png`（Week19 旧图 `demo-workbench-*.png` 保留作历史记录）
 - 导出字段映射：`docs/business-analysis.md` §6.1；导出接口测试：`tests/OpsDesk.Tests/ExportTests.cs`
+- PAD 实时闭环：`docs/opsdesk-pad-e2e.md`；脚本 `scripts/export-opsdesk-tickets.ps1`、`scripts/verify-pad-live.ps1`
 - Power Platform 全景与 ALM：[powerplatform-fundamentals.md](powerplatform-fundamentals.md)
