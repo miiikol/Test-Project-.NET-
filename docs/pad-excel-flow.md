@@ -57,7 +57,7 @@ ticketId,title,device,status,priority,createdAt,closedAt,closedBy
 `GET /api/tickets?priority=High` 并过滤未闭环，期望两端一致为 `#1/#5/#7`：
 
 ```powershell
-dotnet run --project src/DataversePrototype --launch-profile http   # 终端 1
+dotnet run --project src/OpsDesk.Api --launch-profile http   # 终端 1
 powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
 ```
 

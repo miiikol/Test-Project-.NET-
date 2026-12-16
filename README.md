@@ -1,12 +1,12 @@
 # OpsDesk — 设备维保工单闭环平台
 
 OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 → 高优先级审批 → 关闭 → 重开/复审 → 日报与高优先级清单。
-核心后端由 `src/DataversePrototype` 升级而来（**路径暂用，Week20 统一品牌/改名**），基于 .NET 10 Minimal API + EF Core SQLite，提供真实 JWT/PBKDF2 登录、四表模型、审批↔关闭联动、部门/字段权限、乐观并发、EF Core 迁移、原生审批工作台 `/demo.html` 与 PAD 自动化接入。
+核心后端为 `src/OpsDesk.Api`（Week20 由 `src/DataversePrototype` 统一改名而来），基于 .NET 10 Minimal API + EF Core SQLite，提供真实 JWT/PBKDF2 登录、四表模型、审批↔关闭联动、部门/字段权限、乐观并发、EF Core 迁移、原生审批工作台 `/demo.html` 与 PAD 自动化接入。
 `Maintenance.Api`、Teams Tab/Bot、Graph/SharePoint 保留为 **v0 历史版本 / M365 预研附录**（无 M365 依赖，不作为 Must-have）。
 
 ## 最终项目方向（2026-12-16）
 
-**最终项目方向：C（全栈业务应用/技术顾问）；核心（二次修订）：`DataversePrototype` 升级为 OpsDesk（System of Record）；`Maintenance.Api`/Teams 为 v0/M365 附录；工作台/PAD/业务分析为 Must-have；M365 为附录/Stretch。**
+**最终项目方向：C（全栈业务应用/技术顾问）；核心（二次修订）：OpsDesk（`src/OpsDesk.Api`，Week20 由 `DataversePrototype` 改名）为 System of Record；`Maintenance.Api`/Teams 为 v0/M365 附录；工作台/PAD/业务分析为 Must-have；M365 为附录/Stretch。**
 
 - 最终实战项目 Brief：[FINAL_PROJECT_BRIEF.md](FINAL_PROJECT_BRIEF.md)
 - 核心切换 ADR：[docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)
@@ -32,12 +32,12 @@ powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
 ```powershell
 # 1. 配置 JWT 签名密钥（至少 32 个字符，User Secrets 仅本机生效；禁止提交真实密钥）
-dotnet user-secrets init --project src/DataversePrototype
-dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/DataversePrototype
+dotnet user-secrets init --project src/OpsDesk.Api
+dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/OpsDesk.Api
 # 也可用环境变量：$env:Jwt__SigningKey = "<随机长密钥>"
 
 # 2. 启动（http://localhost:18090，自动 Database.Migrate + 种子）
-dotnet run --project src/DataversePrototype --launch-profile http
+dotnet run --project src/OpsDesk.Api --launch-profile http
 # 3. 打开工作台 http://localhost:18090/demo.html 登录；/health 与 /api/auth/login 匿名可访问
 ```
 
@@ -51,38 +51,52 @@ dotnet run --project src/DataversePrototype --launch-profile http
 | engineer | Engineer#123 | Engineer | Facility |
 | admin | Admin#123 | Admin | Facility |
 
-### 工作台（登录后）
+### 工作台（登录后，Week20 产品化）
 
-`/demo.html` 为原生单文件静态页（无框架/CDN）：登录框 → JWT 存 `sessionStorage` → 所有请求带 `Authorization: Bearer` → 退出清空。保留 High + 未闭环 `#1/#5/#7`、审批通过/驳回、关闭、重开、重新发起审批与 409 子错误码展示；Employee 仅见自己 4 条且操作按钮禁用。
+`/demo.html` 为原生单文件静态页（无框架/CDN）：登录框 → JWT 存 `sessionStorage` → 所有请求带 `Authorization: Bearer` → 退出清空。顶部仪表概览（High + 未闭环 `#1/#5/#7`、需审批 3、当前身份可见工单 8/4/2、角色范围）；保留审批通过/驳回、关闭、重开、重新发起审批与 409 子错误码展示；Employee 仅见自己 4 条且操作按钮禁用并说明原因；Admin 列表右上角可「导出 CSV」；401 过期自动清会话回登录页。
 
-| admin 登录后列表（High + 未闭环 #1/#5/#7） | 关闭 Pending → 409 approval_pending | 审批通过后关闭成功 |
+| admin 仪表概览 + 列表 + 详情 | 关闭 Pending → 409 approval_pending | employee 视角（4 条、按钮禁用、无导出） |
 | --- | --- | --- |
-| ![admin 列表](docs/images/demo-workbench-admin.png) | ![409 approval_pending](docs/images/demo-workbench-409-approval-pending.png) | ![关闭成功](docs/images/demo-workbench-closed.png) |
+| ![admin 工作台](docs/images/opsdesk-admin-dashboard.png) | ![409 approval_pending](docs/images/opsdesk-approval-409.png) | ![employee 视角](docs/images/opsdesk-employee-view.png) |
+
+### OpenAPI / Scalar 与 CSV 导出（Week20）
+
+- OpenAPI JSON：`GET http://localhost:18090/openapi/v1.json`（匿名；声明 `Bearer` JWT securityScheme/securityRequirement）；Scalar UI：`http://localhost:18090/scalar/v1`（匿名，本地/演示用；在 Authorize 中填入登录返回的 token 调试）。
+- CSV 导出（仅 Admin）：`GET /api/exports/tickets.csv`，可选 `status` / `priority` / `department` 过滤；返回 `text/csv; charset=utf-8`（UTF-8 BOM），表头固定：
+  `ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired`；`Content-Disposition: attachment; filename="opsdesk-tickets-<yyyyMMdd>.csv"`。字段 ↔ KPI / PAD 映射见 [docs/business-analysis.md](docs/business-analysis.md) §6.1。
+
+```powershell
+# 登录拿 token → 导出 CSV（按需加 ?priority=High&status=Open 等过滤）
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:18090/api/auth/login -ContentType 'application/json' `
+  -Body '{"username":"admin","password":"Admin#123"}').accessToken
+Invoke-WebRequest -Uri 'http://localhost:18090/api/exports/tickets.csv?priority=High' `
+  -Headers @{ Authorization = "Bearer $token" } -OutFile opsdesk-tickets.csv
+```
 
 ### 测试与 CI（当前仓库状态）
 
 ```powershell
-# 核心（OpsDesk）测试：86 个（含登录/401/403/角色/工作台契约；原 73 个行为测试全部保留）
-dotnet test tests/DataversePrototype.Tests -c Release
+# 核心（OpsDesk）测试：95 个（含登录/401/403/角色/工作台/导出/OpenAPI；原 73 个行为断言全部保留）
+dotnet test tests/OpsDesk.Tests -c Release
 
-# 全解决方案（OpsDesk 86 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 202）
+# 全解决方案（OpsDesk 95 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 211）
 dotnet test DotNetM365Learning.sln -c Release
 ```
 
-- `tests/DataversePrototype.Tests`：**86/86**（Model 2 + TicketService 41 + Api 19 + Auth 13 + Migration 1 + Reliability 9 + PadCsv 1）。
-- CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、Docker Build/Health Smoke 三个 job；包含 Dataverse 原型离线测试步骤与 PAD CSV 对账测试。
+- `tests/OpsDesk.Tests`：**95/95**（Model 2 + TicketService 41 + Api 19 + Auth 14 + Export 8 + Migration 1 + Reliability 9 + PadCsv 1）。
+- CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、Docker Build/Health Smoke 三个 job；包含 OpsDesk API 离线测试步骤与 PAD CSV 对账测试。
 
 ## 项目结构
 
 ```
-src/DataversePrototype/  OpsDesk 核心（暂用路径）：Minimal API + EF Core SQLite 迁移 + JWT/PBKDF2 + wwwroot/demo.html 工作台
+src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + JWT/PBKDF2 + wwwroot/demo.html 工作台
   Security/              JwtOptions / JwtTokenService / Pbkdf2PasswordHasher
-  Services/              TicketService（业务规则）+ AuthService（登录）
+  Services/              TicketService（业务规则+导出查询）+ AuthService（登录）
   Data/Migrations/       InitialCreate + AddUserPasswordHash
-  Api/                   AuthEndpoints / TicketEndpoints / CurrentUser
-tests/DataversePrototype.Tests/  OpsDesk 测试 86 个（业务/认证/迁移/并发/工作台/PAD 对账）
+  Api/                   AuthEndpoints / TicketEndpoints / ExportEndpoints / CurrentUser
+tests/OpsDesk.Tests/     OpsDesk 测试 95 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/PAD 对账）
 docs/adr/                ADR（0001-core-backend：为何 OpsDesk 为核心、Maintenance.Api 降为 v0）
-docs/business-analysis.md 业务分析初稿（干系人/AS-IS→TO-BE/规则/KPI/非功能/验收）
+docs/business-analysis.md 业务分析（干系人/AS-IS→TO-BE/规则/KPI/非功能/导出字段映射）
 scripts/                 run-local-demo.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
 src/Maintenance.Api/     v0 历史版本（JWT/OpenAPI/Docker/Teams 预研参考，不参与 OpsDesk 主流程）
 src/GraphDemo/           v0 M365 预研（Graph mock 测试）
@@ -251,15 +265,15 @@ curl -f http://localhost:18080/health/ready
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
   - `tests/TicketBot.Tests`：34 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
-  - `tests/DataversePrototype.Tests`（OpsDesk 核心）：86 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账，以及 Week19 新增的 JWT 登录/401/403/角色/工作台登录契约 13 个），随 `dotnet test`/CI 自动运行。
-  - 全解决方案合计 **202 个测试**。
+  - `tests/OpsDesk.Tests`（OpsDesk 核心）：95 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账、JWT 登录/401/403/角色/工作台契约、Week20 的 CSV 导出 8 个与工作台产品化契约 1 个），随 `dotnet test`/CI 自动运行。
+  - 全解决方案合计 **211 个测试**。
 
 ```powershell
 # 本地跑测试
 dotnet test tests/Maintenance.Api.Tests
 dotnet test tests/GraphDemo.Tests
 dotnet test tests/TicketBot.Tests
-dotnet test tests/DataversePrototype.Tests -c Release
+dotnet test tests/OpsDesk.Tests -c Release
 
 # 测试 + 覆盖率门禁（Services + Security ≥ 70%）
 ./scripts/check-coverage.ps1
@@ -272,7 +286,7 @@ npm run build
 
 当前覆盖率：Services 91.92%、Security 93.75%，合计 **92.52%**。
 
-CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；含 GraphDemo、TicketBot 与 Dataverse 原型的离线测试步骤；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
+CI 位于 `.github/workflows/ci.yml`：push / PR 时自动 restore、build、test、覆盖率门禁，并上传 `maintenance-api` 发布产物与 `coverage` 报告；含 GraphDemo、TicketBot 与 OpsDesk API 的离线测试步骤；另有前端 job 执行 `npm ci` + `npm run build`，以及独立 Docker job：校验 `compose config`、构建镜像、确认容器非 root、等待 `healthy` 并冒烟请求 `/health` 与 `/health/ready`。PR 被故意改坏断言时，测试步骤会失败并阻断合并。
 
 ## 项目结构（v0 参考）
 
@@ -286,7 +300,7 @@ src/Maintenance.Api/
   Security/        JWT、PBKDF2、角色与策略常量
   Services/        工单与认证服务
   SharePoint/      SharePoint 归档：站点/库/列表解析、HTML、文件上传
-src/DataversePrototype/ OpsDesk 核心（暂用路径）：真实 JWT 登录 + EF Core SQLite 迁移 + wwwroot/demo.html 工作台
+src/OpsDesk.Api/    OpsDesk 核心：真实 JWT 登录 + EF Core SQLite 迁移 + OpenAPI/Scalar + CSV 导出 + wwwroot/demo.html 工作台
 src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
 tools/TicketBot/   设备维修 Bot：Agents SDK（Echo / 工单查询 / Adaptive Card / 主动通知）
 teams-app/tab/     Teams Tab：Vite + React + Fluent UI（登录 / 工单列表 / 关闭）
@@ -324,7 +338,7 @@ scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-hi
 | 演示脚本（5–8 分钟，视频待录制） | ⏸ [docs/demo-script.md](docs/demo-script.md) |
 | Power Platform 全景 / 许可 / 环境 / ALM | ✅ [docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md) |
 | Dataverse 四表模型 v2 + PAD 桌面流 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)（设计稿；PAD 脚本版与原生动作版均已本机实测） |
-| OpsDesk 核心（v2.4：真实 JWT/PBKDF2 登录、四表 / 部门范围 / 字段权限 / 审批生命周期 / 迁移 / 乐观并发 / 审批工作台 / 一键演示 / 最小 API） | ✅ [docs/dataverse-prototype.md](docs/dataverse-prototype.md) |
+| OpsDesk 核心（v2.5：Week20 改名 OpsDesk.Api、真实 JWT/PBKDF2 登录、仪表概览工作台、OpenAPI/Scalar、CSV 导出、四表 / 部门范围 / 字段权限 / 审批生命周期 / 迁移 / 乐观并发 / 一键演示） | ✅ [docs/dataverse-prototype.md](docs/dataverse-prototype.md) |
 | 核心切换 ADR（为何 OpsDesk 为核心、Maintenance.Api 降为 v0、备选与代价） | ✅ [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md) |
 | 业务分析初稿（干系人 / AS-IS→TO-BE / 角色权限 / 规则 / KPI / 非功能 / 验收与未决） | ✅ [docs/business-analysis.md](docs/business-analysis.md) |
 | PAD Excel 流（高优先级未闭环 → CSV + 归档） | ✅ [docs/pad-excel-flow.md](docs/pad-excel-flow.md) |
@@ -440,9 +454,9 @@ $env:SharePoint__ListName = "TicketArchives"
 - PAD Excel 流 `HighPriorityOpenTickets`（读 `samples/powerplatform/tickets.xlsx` → 筛 High 且未闭环 → 3 行 CSV + 归档源文件）：[docs/pad-excel-flow.md](docs/pad-excel-flow.md)、输出 [high-priority-open-2026-12-13.csv](high-priority-open-2026-12-13.csv)
 - 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
 
-### OpsDesk 核心（原 v2.3 原型，升级为 v2.4）
+### OpsDesk 核心（v2.5，Week20 统一命名并产品化）
 
-`src/DataversePrototype`（Minimal API，暂用路径）+ `tests/DataversePrototype.Tests`（xUnit，86 个测试），在规则 v2.3 基础上加入真实登录（JWT/PBKDF2，替换 `X-Demo-User`）与工作台登录框：
+`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，95 个测试），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar 与 CSV 导出接口：
 
 ```powershell
 # 一键演示（自动生成临时 JWT 密钥；默认退出清理 API，-KeepRunning 保留）
@@ -450,10 +464,10 @@ powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
 # 手动运行前需配置 Jwt__SigningKey（见顶部「快速开始（OpsDesk）」）
-dotnet run --project src/DataversePrototype --launch-profile http
+dotnet run --project src/OpsDesk.Api --launch-profile http
 
-# 核心测试（86 个）
-dotnet test tests/DataversePrototype.Tests -c Release
+# 核心测试（95 个）
+dotnet test tests/OpsDesk.Tests -c Release
 
 # PAD ↔ API 对账（需 Bearer 登录；脚本默认 admin / Admin#123，先启动 API）
 powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
@@ -461,10 +475,11 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
 
 - 四表 `mnt_User`（含 `mnt_PasswordHash`）/ `mnt_Ticket` / `mnt_TicketHistory` / `mnt_Approval`；两个 User→Ticket 外键（Restrict / SetNull 近似）。
 - v2.4（Week19）：`POST /api/auth/login`（`EmployeeNo` + 密码 → JWT），所有 `/api/*` 需 Bearer，`X-Demo-User` 已移除；`/demo.html` 登录框、token 存 `sessionStorage`、请求带 `Authorization: Bearer`；迁移新增 `AddUserPasswordHash`。
+- v2.5（Week20）：目录/项目/命名空间统一为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`（旧 `Maintenance.Api` 未改）；工作台新增仪表概览（High 未闭环/需审批/可见工单/角色范围）、角色操作说明、Admin「导出 CSV」与 401 过期提示；`/openapi/v1.json` + `/scalar/v1`（声明 Bearer 安全方案）；新增 `GET /api/exports/tickets.csv`（仅 Admin，10 列固定表头，UTF-8 BOM，`status`/`priority`/`department` 过滤）。新截图：[admin 仪表](docs/images/opsdesk-admin-dashboard.png)、[409 approval_pending](docs/images/opsdesk-approval-409.png)、[employee 视角](docs/images/opsdesk-employee-view.png)。
 - v2.1 规则：部门/BU 范围（Employee 只看自己；Engineer 只看本部门 Open/InProgress；Admin 全部，列表/详情/历史/审批/写操作一致）；Employee 只能改自己未关闭工单的 Title/Device，改 Priority → 403；High 工单 `Pending` / `Rejected` 禁止关闭（409），`Approved` 才能关闭，Admin 可重发 `Rejected` 审批；Admin 将 High 降级为 Medium/Low 时清 `ApprovalRequired`、取消 `Pending`（`Cancelled`）并写历史。
 - v2.2 规则：Admin 重开 High 时清 `ClosedAt`、置 `ApprovalRequired=true`、新建 `Pending` 并写历史（旧审批留作审计，再次关闭 409，审批通过后可关闭）；重开 Medium/Low 不需审批；`mnt_Ticket.mnt_Version` 乐观并发，同版本两个请求更新一个 200 一个 409 `concurrency_conflict`（无静默覆盖）；`TicketNumber = Max+1` 并发冲突自动重试，耗尽返回 409 `ticket_number_conflict`；关闭校验 409 细分 `approval_pending` / `approval_rejected` / `approval_missing`；建库改用 EF Core 迁移（`Data/Migrations` 入库），不再使用 `EnsureCreated`。
 - v2.3（Week17）：最小审批工作台 `/demo.html`（原生静态页，无框架：看 High + 未闭环 `#1/#5/#7`、审批通过/驳回、关闭、重开、重新发起审批，并明确显示 409 子错误码）；`GET /api/users` 范围收窄为 Employee 自己 / Engineer 本部门 / Admin 全部；一键演示脚本 `scripts/run-local-demo.ps1`。截图（Week19 登录后重截）：[admin 列表](docs/images/demo-workbench-admin.png)、[409 approval_pending](docs/images/demo-workbench-409-approval-pending.png)、[审批后关闭成功](docs/images/demo-workbench-closed.png)。
-- 端点：`GET /health`（匿名）、`GET /`（跳转 `/demo.html`）、`GET /demo.html`（匿名）、`POST /api/auth/login`（匿名）、其余 `/api/*`（Bearer）：`GET /api/users`、`GET /api/tickets`、`GET /api/tickets/{id}`、`GET /api/tickets/{id}/history|approvals`、`POST /api/tickets`、`PUT /api/tickets/{id}`、`POST /api/tickets/{id}/assign|status|approvals|approvals/resubmit`。
+- 端点：`GET /health`（匿名）、`GET /`（跳转 `/demo.html`）、`GET /demo.html`（匿名）、`GET /openapi/v1.json` 与 `GET /scalar/v1`（匿名）、`POST /api/auth/login`（匿名）、其余 `/api/*`（Bearer）：`GET /api/users`、`GET /api/tickets`、`GET /api/tickets/{id}`、`GET /api/tickets/{id}/history|approvals`、`POST /api/tickets`、`PUT /api/tickets/{id}`、`POST /api/tickets/{id}/assign|status|approvals|approvals/resubmit`、`GET /api/exports/tickets.csv`（仅 Admin）。
 - 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；核心决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)。
 
 ## 部署

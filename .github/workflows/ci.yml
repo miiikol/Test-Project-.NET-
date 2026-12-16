@@ -47,8 +47,8 @@ jobs:
       - name: Ticket Bot offline tests
         run: dotnet test tests/TicketBot.Tests/TicketBot.Tests.csproj -c Release --no-build
 
-      - name: Dataverse prototype tests
-        run: dotnet test tests/DataversePrototype.Tests/DataversePrototype.Tests.csproj -c Release --no-build
+      - name: OpsDesk API tests
+        run: dotnet test tests/OpsDesk.Tests/OpsDesk.Tests.csproj -c Release --no-build
 
       - name: Coverage gate (Services + Security >= 70%)
         shell: pwsh

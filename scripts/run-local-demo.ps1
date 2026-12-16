@@ -14,12 +14,12 @@ param(
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
-$project = Join-Path $repoRoot 'src\DataversePrototype\DataversePrototype.csproj'
-$dll = Join-Path $repoRoot ("src\DataversePrototype\bin\{0}\net10.0\DataversePrototype.dll" -f $Configuration)
+$project = Join-Path $repoRoot 'src\OpsDesk.Api\OpsDesk.Api.csproj'
+$dll = Join-Path $repoRoot ("src\OpsDesk.Api\bin\{0}\net10.0\OpsDesk.Api.dll" -f $Configuration)
 $verifyScript = Join-Path $repoRoot 'scripts\verify-pad-high-open.ps1'
 $csvPath = Join-Path $repoRoot 'high-priority-open-2026-12-13.csv'
 $base = ('http://127.0.0.1:{0}' -f $Port)
-$dbPath = Join-Path $env:TEMP ('dataverse-demo-{0}.db' -f ([Guid]::NewGuid().ToString('N')))
+$dbPath = Join-Path $env:TEMP ('opsdesk-demo-{0}.db' -f ([Guid]::NewGuid().ToString('N')))
 $proc = $null
 $exitCode = 0
 $oldConn = $env:ConnectionStrings__Default
@@ -68,7 +68,7 @@ try {
         throw ("port {0} is already in use; stop the other process or pass -Port <port>" -f $Port)
     }
 
-    Write-Output 'STEP 1/4: building DataversePrototype ...'
+    Write-Output 'STEP 1/4: building OpsDesk.Api ...'
     & dotnet build $project -c $Configuration --nologo -v q
     if ($LASTEXITCODE -ne 0) {
         throw ("dotnet build failed with exit code {0}" -f $LASTEXITCODE)

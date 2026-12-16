@@ -119,7 +119,7 @@ erDiagram
 
 ### 1.9 v2.1 / v2.2 / v2.3 原型补充规则（本地原型已验证）
 
-> 以下规则在本地原型 `src/DataversePrototype` 落地并经 73 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
+> 以下规则在本地原型 `src/OpsDesk.Api` 落地并经 73 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
 
 1. **部门 / BU 记录范围一致**：`mnt_Ticket` 增加 `mnt_Department`（创建时取报修人部门，避免换报修人后范围漂移）。`Employee` 只看自己创建的工单；`Engineer` 只看**本部门**（按工单 `mnt_Department`）且状态为 `Open` / `InProgress` 的工单；`Admin` 看全部。
    列表、详情、历史、审批查询与更新/分配/状态流转等写操作使用同一范围判定（越权返回 403）。
