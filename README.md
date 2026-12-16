@@ -12,21 +12,25 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 - 核心切换 ADR：[docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)
 - 业务分析初稿：[docs/business-analysis.md](docs/business-analysis.md)
 - 核心规则与 API（v2.4 / OpsDesk）：[docs/dataverse-prototype.md](docs/dataverse-prototype.md)
-- Dataverse 模型与 PAD：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)、[docs/pad-excel-flow.md](docs/pad-excel-flow.md)
+- Dataverse 模型与 PAD：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)、[docs/pad-excel-flow.md](docs/pad-excel-flow.md)、**Week21 实时闭环 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)**
 - 阶段三验收（无租户版）：[ACCEPTANCE_STAGE3.md](ACCEPTANCE_STAGE3.md)
 - 5 步演示脚本：[docs/dataverse-prototype.md](docs/dataverse-prototype.md) §10
 
 ## 快速开始（OpsDesk）
 
-### 方式一：一键演示（推荐，自动生成临时 JWT 密钥）
+### 方式一：一键演示 + 实时导出（推荐，自动生成临时 JWT 密钥）
 
-空库迁移启动 API → `/health` → `/demo.html` 200 → 以 admin 登录 JWT 后跑 PAD↔API 对账 PASS（`1,5,7`）→ 打印工作台地址；默认退出清理 API 进程，`-KeepRunning` 保留：
+空库迁移启动 API → `/health` → `/demo.html` 200 → admin 登录 JWT 对账 PASS（`1,5,7`）→ 调 `/api/exports/tickets.csv` 导出 `exports\opsdesk-tickets.csv`（8 行 / 10 列）→ 打印工作台与 PAD 下一步提示；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留 API：
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 # 浏览器打开 http://127.0.0.1:18090/demo.html ，用 admin / Admin#123 登录
+# 然后在 Power Automate Desktop 手动运行 TicketDailyReport 与 HighPriorityOpenTickets_Live（读 exports\opsdesk-tickets.csv），
+# 最后运行：powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 ```
+
+> PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 
 ### 方式二：手动运行
 
@@ -73,6 +77,13 @@ Invoke-WebRequest -Uri 'http://localhost:18090/api/exports/tickets.csv?priority=
   -Headers @{ Authorization = "Bearer $token" } -OutFile opsdesk-tickets.csv
 ```
 
+### OpsDesk ↔ PAD 实时导出（Week21）
+
+- `scripts/export-opsdesk-tickets.ps1`：admin 登录拿 JWT → `GET /api/exports/tickets.csv` → 保存 `exports\opsdesk-tickets.csv`（UTF-8 BOM，10 列 / 8 行；`exports/` 为生成物已在 `.gitignore` 忽略，不写入密钥）。
+- PAD 流：`TicketDailyReport` 第 1 个 CSV 读取改读该导出（输出仍 6/2/2/2/3/5 + 6 行明细）；`HighPriorityOpenTickets_Live`（Week21 CSV 版）读同一导出并输出 3 行（`1,5,7`）+ 归档 `archive\opsdesk-tickets-2026-12-13.csv`；旧 Excel 流保留为 v1 历史证据。
+- `scripts/verify-pad-live.ps1`：自动校验导出 10 列/8 行、日报 6/2/2/2/3/5 + 6 行（#2/#4/#5/#6/#7/#8）、高优先级 10 列/3 行（1,5,7）、归档存在；输出 `PAD_LIVE: PASS`。
+- 截图：[PAD 日报流读实时导出](docs/images/opsdesk-pad-daily-live.png)、[PAD 高优先级 CSV 流](docs/images/opsdesk-pad-high-live.png)。
+
 ### 测试与 CI（当前仓库状态）
 
 ```powershell
@@ -97,7 +108,7 @@ src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + 
 tests/OpsDesk.Tests/     OpsDesk 测试 95 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/PAD 对账）
 docs/adr/                ADR（0001-core-backend：为何 OpsDesk 为核心、Maintenance.Api 降为 v0）
 docs/business-analysis.md 业务分析（干系人/AS-IS→TO-BE/规则/KPI/非功能/导出字段映射）
-scripts/                 run-local-demo.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
+scripts/                 run-local-demo.ps1、export-opsdesk-tickets.ps1、verify-pad-live.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
 src/Maintenance.Api/     v0 历史版本（JWT/OpenAPI/Docker/Teams 预研参考，不参与 OpsDesk 主流程）
 src/GraphDemo/           v0 M365 预研（Graph mock 测试）
 tools/TicketBot/         v0 Teams Bot（Agents SDK，本地 Playground）
@@ -305,7 +316,7 @@ src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock �
 tools/TicketBot/   设备维修 Bot：Agents SDK（Echo / 工单查询 / Adaptive Card / 主动通知）
 teams-app/tab/     Teams Tab：Vite + React + Fluent UI（登录 / 工单列表 / 关闭）
 teams-app/manifest Teams 应用清单 + 图标；package 为打包输出
-scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-high-open.ps1、run-local-demo.ps1
+scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-high-open.ps1、export-opsdesk-tickets.ps1、verify-pad-live.ps1、run-local-demo.ps1
 ```
 
 ## Microsoft 365 / Teams 集成（本地优先）
@@ -341,7 +352,8 @@ scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-hi
 | OpsDesk 核心（v2.5：Week20 改名 OpsDesk.Api、真实 JWT/PBKDF2 登录、仪表概览工作台、OpenAPI/Scalar、CSV 导出、四表 / 部门范围 / 字段权限 / 审批生命周期 / 迁移 / 乐观并发 / 一键演示） | ✅ [docs/dataverse-prototype.md](docs/dataverse-prototype.md) |
 | 核心切换 ADR（为何 OpsDesk 为核心、Maintenance.Api 降为 v0、备选与代价） | ✅ [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md) |
 | 业务分析初稿（干系人 / AS-IS→TO-BE / 角色权限 / 规则 / KPI / 非功能 / 验收与未决） | ✅ [docs/business-analysis.md](docs/business-analysis.md) |
-| PAD Excel 流（高优先级未闭环 → CSV + 归档） | ✅ [docs/pad-excel-flow.md](docs/pad-excel-flow.md) |
+| PAD Excel 流 v1（高优先级未闭环 → CSV + 归档，静态样例输入，保留作历史证据） | ✅ [docs/pad-excel-flow.md](docs/pad-excel-flow.md) |
+| OpsDesk ↔ PAD 实时导出闭环（Week21：导出脚本、日报读实时导出、`HighPriorityOpenTickets_Live`、归档、`verify-pad-live.ps1`） | ✅ [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md) |
 | PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
@@ -448,10 +460,12 @@ $env:SharePoint__ListName = "TicketArchives"
 - Dataverse 四表模型 v2（`mnt_Ticket` / `mnt_TicketHistory` / `mnt_User` / `mnt_Approval`，关系 / 业务规则 / 安全角色 / 审计）+ PAD 桌面流：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)
 - PL-900 模块 1–2 笔记与 20 题自测：[docs/pl-900-notes.md](docs/pl-900-notes.md)
 - PAD 日报（两个版本均已本机实测，输出 6 / 2 / 2 / 2 / 3 / 5）：
-  - 样例输入：[samples/powerplatform/tickets.csv](samples/powerplatform/tickets.csv)
+  - 样例输入：[samples/powerplatform/tickets.csv](samples/powerplatform/tickets.csv)（旧样例保留）
   - 脚本版：[samples/powerplatform/generate-daily-report.ps1](samples/powerplatform/generate-daily-report.ps1) → [daily-report-2026-12-13.md](daily-report-2026-12-13.md)；截图 [docs/images/pad-flow-working.png](docs/images/pad-flow-working.png)
-  - 原生动作版：流 `TicketDailyReport`（34 动作，筛选后计数 + For each + 两个 Switch + 追加写明细），已清断点并运行成功；截图 [docs/images/pad-flow-native.png](docs/images/pad-flow-native.png)
-- PAD Excel 流 `HighPriorityOpenTickets`（读 `samples/powerplatform/tickets.xlsx` → 筛 High 且未闭环 → 3 行 CSV + 归档源文件）：[docs/pad-excel-flow.md](docs/pad-excel-flow.md)、输出 [high-priority-open-2026-12-13.csv](high-priority-open-2026-12-13.csv)
+  - 原生动作版：流 `TicketDailyReport`（34 动作，筛选后计数 + For each + 两个 Switch + 追加写明细）；**Week21 起第 1 个 CSV 读取改读 `exports\opsdesk-tickets.csv`（OpsDesk 实时导出）**，已清断点并运行成功；截图（Week21 实时版）[docs/images/opsdesk-pad-daily-live.png](docs/images/opsdesk-pad-daily-live.png)、（Week13 样例版）[docs/images/pad-flow-native.png](docs/images/pad-flow-native.png)
+- PAD 高优先级流：
+  - **v2（Week21 主流程）`HighPriorityOpenTickets_Live`**：读 `exports\opsdesk-tickets.csv` → 筛 High 且未闭环 → 输出 [high-priority-open-2026-12-13.csv](high-priority-open-2026-12-13.csv)（10 列，3 行 #1/#5/#7）+ 归档 `archive\opsdesk-tickets-2026-12-13.csv`；截图 [docs/images/opsdesk-pad-high-live.png](docs/images/opsdesk-pad-high-live.png)；详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)
+  - v1（Week14 历史证据，保留）`HighPriorityOpenTickets`：读 `samples/powerplatform/tickets.xlsx` → 3 行 CSV + `archive\tickets-2026-12-13.xlsx`；见 [docs/pad-excel-flow.md](docs/pad-excel-flow.md)
 - 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
 
 ### OpsDesk 核心（v2.5，Week20 统一命名并产品化）
@@ -459,7 +473,7 @@ $env:SharePoint__ListName = "TicketArchives"
 `src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，95 个测试），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar 与 CSV 导出接口：
 
 ```powershell
-# 一键演示（自动生成临时 JWT 密钥；默认退出清理 API，-KeepRunning 保留）
+# 一键演示（自动生成临时 JWT 密钥；含 STEP 5 实时导出 exports\opsdesk-tickets.csv；默认退出清理 API，-KeepRunning 保留）
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
@@ -471,6 +485,10 @@ dotnet test tests/OpsDesk.Tests -c Release
 
 # PAD ↔ API 对账（需 Bearer 登录；脚本默认 admin / Admin#123，先启动 API）
 powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
+
+# 单独导出实时 CSV（API 已运行）与 Week21 闭环验收
+powershell -ExecutionPolicy Bypass -File scripts/export-opsdesk-tickets.ps1
+powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 ```
 
 - 四表 `mnt_User`（含 `mnt_PasswordHash`）/ `mnt_Ticket` / `mnt_TicketHistory` / `mnt_Approval`；两个 User→Ticket 外键（Restrict / SetNull 近似）。
@@ -480,7 +498,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
 - v2.2 规则：Admin 重开 High 时清 `ClosedAt`、置 `ApprovalRequired=true`、新建 `Pending` 并写历史（旧审批留作审计，再次关闭 409，审批通过后可关闭）；重开 Medium/Low 不需审批；`mnt_Ticket.mnt_Version` 乐观并发，同版本两个请求更新一个 200 一个 409 `concurrency_conflict`（无静默覆盖）；`TicketNumber = Max+1` 并发冲突自动重试，耗尽返回 409 `ticket_number_conflict`；关闭校验 409 细分 `approval_pending` / `approval_rejected` / `approval_missing`；建库改用 EF Core 迁移（`Data/Migrations` 入库），不再使用 `EnsureCreated`。
 - v2.3（Week17）：最小审批工作台 `/demo.html`（原生静态页，无框架：看 High + 未闭环 `#1/#5/#7`、审批通过/驳回、关闭、重开、重新发起审批，并明确显示 409 子错误码）；`GET /api/users` 范围收窄为 Employee 自己 / Engineer 本部门 / Admin 全部；一键演示脚本 `scripts/run-local-demo.ps1`。截图（Week19 登录后重截）：[admin 列表](docs/images/demo-workbench-admin.png)、[409 approval_pending](docs/images/demo-workbench-409-approval-pending.png)、[审批后关闭成功](docs/images/demo-workbench-closed.png)。
 - 端点：`GET /health`（匿名）、`GET /`（跳转 `/demo.html`）、`GET /demo.html`（匿名）、`GET /openapi/v1.json` 与 `GET /scalar/v1`（匿名）、`POST /api/auth/login`（匿名）、其余 `/api/*`（Bearer）：`GET /api/users`、`GET /api/tickets`、`GET /api/tickets/{id}`、`GET /api/tickets/{id}/history|approvals`、`POST /api/tickets`、`PUT /api/tickets/{id}`、`POST /api/tickets/{id}/assign|status|approvals|approvals/resubmit`、`GET /api/exports/tickets.csv`（仅 Admin）。
-- 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；核心决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)。
+- Week21（PAD 实时接入）：`run-local-demo.ps1` 新增 STEP 5 导出 `exports\opsdesk-tickets.csv`；`TicketDailyReport` 与 `HighPriorityOpenTickets_Live` 读实时导出（6/2/2/2/3/5 + 6 行；3 行 1,5,7 + 归档）；`verify-pad-live.ps1` 自动验收 PASS；旧 Excel 流保留为 v1。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
+- 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；核心决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 
 ## 部署
 

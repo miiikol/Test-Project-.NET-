@@ -193,8 +193,14 @@ teams login --help    # --device-code
 | 97 | Week20 CSV 导出接口 | ✅ | `GET /api/exports/tickets.csv`（仅 Admin；`status`/`priority`/`department` 过滤；10 列固定表头含 `department`/`approvalRequired`；UTF-8 BOM；`Content-Disposition`）；401/403/表头/8 行排序/过滤/CSV 转义/PAD `1,5,7` 兼容测试覆盖 |
 | 98 | Week20 业务分析补充 + 文档 | ✅ | [business-analysis.md](business-analysis.md) §6.1 导出字段 ↔ KPI ↔ PAD 列映射 + Week20 变更；README、ADR-0001、[dataverse-prototype.md](dataverse-prototype.md) v2.5 同步 |
 | 99 | Week20 测试 / CI / 追踪表 | ✅ | `tests/OpsDesk.Tests` **95/95**（Auth 14 + Export 8 新增；原 86 全部保留）；全解决方案 **211/211**；`run-local-demo.ps1` 改名后 PASS；CI 三 job 绿；PR 合并；追踪表 Week20 |
+| 100 | Week21 实时导出脚本 | ✅ | 新增 `scripts/export-opsdesk-tickets.ps1`：admin 登录 JWT → `GET /api/exports/tickets.csv` → `exports\opsdesk-tickets.csv`（10 列/8 行，UTF-8 BOM，823 字节，校验表头/行数，不落密钥）；`-KeepExisting` 可跳过重新导出并校验现有文件；`.gitignore` 增加 `exports/` |
+| 101 | Week21 日报流读实时导出 | ✅ | `TicketDailyReport` 第 1 个 CSV 读取改读 `exports\opsdesk-tickets.csv`；全新种子下输出 `daily-report-2026-12-13.md` 仍为 6/2/2/2/3/5 + 6 行明细（#2/#4/#5/#6/#7/#8）；截图 `docs/images/opsdesk-pad-daily-live.png` |
+| 102 | Week21 高优先级 CSV 流 + 归档 | ✅ | 新建 `HighPriorityOpenTickets_Live` 读同一导出，输出 `high-priority-open-2026-12-13.csv`（10 列/3 行 1,5,7）+ 归档 `archive\opsdesk-tickets-2026-12-13.csv`；旧 Excel 流 `HighPriorityOpenTickets` 保留作 Week14 v1 证据；截图 `docs/images/opsdesk-pad-high-live.png` |
+| 103 | Week21 编排与校验 | ✅ | `run-local-demo.ps1` 升级 5 步（STEP 5 JWT 登录导出，默认导出后停 API，`-KeepRunning` 保留；PAD 仍桌面手动运行）；新增 `scripts/verify-pad-live.ps1` 校验导出/日报/高优先级/归档并输出 `PAD_LIVE: PASS` |
+| 104 | Week21 文档与证据 | ✅ | 新增 `docs/opsdesk-pad-e2e.md`（数据流/命令/预期数字/动作清单/限制）；README、业务分析（§6.1/自动化分析/Week21 变更）、`dataverse-prototype.md`、`pad-excel-flow.md` 更新；PAD 输出与归档入库、旧样例不覆盖 |
+| 105 | Week21 回归与 CI | ✅ | `tests/OpsDesk.Tests` **95/95**、全解决方案 **211/211** 保持；CI 三 job 绿；PAD GUI 与 `exports/` 不进 CI；追踪表 Week21 |
 
-> 说明：Week20 OpsDesk 产品化——项目/品牌统一改名（OpsDesk.Api/OpsDesk.Tests）、工作台仪表概览与导出按钮、OpenAPI/Scalar（Bearer 文档）、CSV 导出接口（Week21 PAD 输入契约）与业务分析映射完成；71 个 v0 测试与 95 个 OpsDesk 测试全绿（合计 211）。PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
+> 说明：Week21 OpsDesk ↔ PAD 实时闭环——`export-opsdesk-tickets.ps1` 导出实时 CSV，PAD 日报流与 `HighPriorityOpenTickets_Live` 改读实时导出并归档，`run-local-demo.ps1` 5 步编排，`verify-pad-live.ps1` 校验 `PAD_LIVE: PASS`；PAD 桌面 GUI 仍手动运行、不假装一键自动。71 个 v0 测试与 95 个 OpsDesk 测试全绿（合计 211），PL-900/视频/云租户仍后置。
 
 ## 6. 安全注意
 

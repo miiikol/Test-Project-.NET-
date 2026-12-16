@@ -1,4 +1,6 @@
-# PAD Excel 流：高优先级未闭环工单导出
+# PAD Excel 流：高优先级未闭环工单导出（Week14 v1，历史证据）
+
+> **Week21 更新说明**：最终演示主流程已切换为 **CSV 实时导出 v2**——`HighPriorityOpenTickets_Live` 直接读取 OpsDesk 导出的 `exports\opsdesk-tickets.csv`（10 列，输出 3 行 `1,5,7` 并归档 `archive\opsdesk-tickets-2026-12-13.csv`），详见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)。本文件描述的 `HighPriorityOpenTickets`（读 `samples\powerplatform\tickets.xlsx`）保留作 Week14 Excel 能力历史证据，下表与截图均为当时的 8 列样例输出；当前仓库 `high-priority-open-2026-12-13.csv` 已被 Week21 实时流覆盖为 10 列（前 8 列同名兼容）。
 
 - 完成日期：2026-12-16
 - 桌面流名称：`HighPriorityOpenTickets`（9 个动作）
