@@ -226,6 +226,8 @@ scripts/           覆盖率门禁、Teams 图标生成与打包脚本
 | 演示脚本（5–8 分钟，视频待录制） | ⏸ [docs/demo-script.md](docs/demo-script.md) |
 | Power Platform 全景 / 许可 / 环境 / ALM | ✅ [docs/powerplatform-fundamentals.md](docs/powerplatform-fundamentals.md) |
 | Dataverse 四表模型 v2 + PAD 桌面流 | ✅ [docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)（设计稿；PAD 脚本版与原生动作版均已本机实测） |
+| 本地 Dataverse v2 原型（.NET 10 + EF Core SQLite，四表 / BR-01~03 / 最小 API） | ✅ [docs/dataverse-prototype.md](docs/dataverse-prototype.md) |
+| PAD Excel 流（高优先级未闭环 → CSV + 归档） | ✅ [docs/pad-excel-flow.md](docs/pad-excel-flow.md) |
 | PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
@@ -335,7 +337,25 @@ $env:SharePoint__ListName = "TicketArchives"
   - 样例输入：[samples/powerplatform/tickets.csv](samples/powerplatform/tickets.csv)
   - 脚本版：[samples/powerplatform/generate-daily-report.ps1](samples/powerplatform/generate-daily-report.ps1) → [daily-report-2026-12-13.md](daily-report-2026-12-13.md)；截图 [docs/images/pad-flow-working.png](docs/images/pad-flow-working.png)
   - 原生动作版：流 `TicketDailyReport`（34 动作，筛选后计数 + For each + 两个 Switch + 追加写明细），已清断点并运行成功；截图 [docs/images/pad-flow-native.png](docs/images/pad-flow-native.png)
+- PAD Excel 流 `HighPriorityOpenTickets`（读 `samples/powerplatform/tickets.xlsx` → 筛 High 且未闭环 → 3 行 CSV + 归档源文件）：[docs/pad-excel-flow.md](docs/pad-excel-flow.md)、输出 [high-priority-open-2026-12-13.csv](high-priority-open-2026-12-13.csv)
 - 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
+
+### 本地 Dataverse v2 原型
+
+`src/DataversePrototype`（Minimal API）+ `tests/DataversePrototype.Tests`（xUnit），用 EF Core SQLite 把四表 v2 模型做成可运行原型：
+
+```powershell
+# 运行（http://localhost:18090，自动 EnsureCreated + 种子，数据库 dataverse-prototype.db）
+dotnet run --project src/DataversePrototype --launch-profile http
+
+# 测试（31 个：模型/种子、BR-01/02/03、历史/审批、最小 API 端到端）
+dotnet test tests/DataversePrototype.Tests -c Release
+```
+
+- 四表 `mnt_User` / `mnt_Ticket` / `mnt_TicketHistory` / `mnt_Approval`；两个 User→Ticket 外键（Restrict / SetNull 近似）。
+- 演示身份请求头 `X-Demo-User: employee | engineer | admin`（**不是生产认证**）；范围：Employee 自己的 / Engineer 未闭环 / Admin 全部。
+- 端点：`GET /health`、`GET /api/tickets`、`GET /api/tickets/{id}`、`GET /api/tickets/{id}/history|approvals`、`POST /api/tickets`、`PUT /api/tickets/{id}`、`POST /api/tickets/{id}/assign|status|approvals`。
+- 规则与测试映射、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)。
 
 ## 部署
 
