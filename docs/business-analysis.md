@@ -1,7 +1,7 @@
 # OpsDesk 业务分析（初稿 v0）
 
 - 日期：2026-12-16
-- 范围：设备维保工单闭环平台 OpsDesk（由本地 Dataverse 原型升级；`src/DataversePrototype` 暂用路径）
+- 范围：设备维保工单闭环平台 OpsDesk（由本地 Dataverse 原型升级；`src/OpsDesk.Api` 暂用路径）
 - 状态：初稿（Week19）；后续在 Week20–23 随工作台/导出/工程化继续补齐
 - 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)
 
@@ -129,7 +129,7 @@
 
 | 问题 | 当前处理 | 后续计划 |
 | --- | --- | --- |
-| 目录名 `src/DataversePrototype` 与品牌 OpsDesk 不一致 | 暂用路径并在 README 标注 | Week20 统一改名/迁移 |
+| 目录名与品牌 OpsDesk 不一致 | Week20 已统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库 `opsdesk.db` | 已完成（Week20） |
 | 显式事务/回滚测试未做 | 多步写依赖单次 `SaveChanges`；文档已注明 | Should-have：显式事务 + 回滚测试 |
 | 登录限流/失败锁定/刷新令牌未做 | 仅 JWT 有效期（60 分钟）+ sessionStorage | Week20+ 视需要补限流/刷新 |
 | 工作台登录态在 `sessionStorage` | 本地演示可接受；页面已说明 | 生产需考虑 HttpOnly Cookie/CSRF/XSS |

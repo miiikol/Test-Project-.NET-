@@ -1,7 +1,7 @@
 # OpsDesk 本地核心 v2.4（.NET 10 + EF Core SQLite）
 
 > 边界：无 M365/Entra 租户，不创建云端 Dataverse 环境；OpsDesk 核心由本地 Dataverse 原型升级而来
-> （`src/DataversePrototype` 路径暂用，Week20 统一品牌/改名），把
+> （Week20 统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`），把
 > [powerplatform-data-model.md](powerplatform-data-model.md) 的四表 v2 模型落到本地 .NET 10 + EF Core SQLite。
 > v2.1 补充了**部门/BU 记录范围、字段级权限、审批↔关闭联动、High 降级取消审批**；
 > v2.2 补充了**重开 High 必须重新审批、EF Core 迁移、乐观并发（Version）、TicketNumber 并发重试、关闭校验 409 子错误码、PAD 对账进入 dotnet test/CI**；
@@ -11,15 +11,15 @@
 
 ## 1. 设计摘要
 
-- 项目位置：`src/DataversePrototype`（Minimal API，端口 18090）+ `tests/DataversePrototype.Tests`（xUnit）。
-- 数据库：SQLite 本地文件 `dataverse-prototype.db`（`.gitignore` 已忽略 `*.db`）。
-- 建库方式（v2.2）：**EF Core 迁移**——启动时 `Database.Migrate()` + 幂等种子，不再使用 `EnsureCreated`；迁移文件在 `src/DataversePrototype/Data/Migrations/` 入库（`InitialCreate` + `AddUserPasswordHash` + ModelSnapshot）。
+- 项目位置：`src/OpsDesk.Api`（Minimal API，端口 18090）+ `tests/OpsDesk.Tests`（xUnit）。
+- 数据库：SQLite 本地文件 `opsdesk.db`（`.gitignore` 已忽略 `*.db`）。
+- 建库方式（v2.2）：**EF Core 迁移**——启动时 `Database.Migrate()` + 幂等种子，不再使用 `EnsureCreated`；迁移文件在 `src/OpsDesk.Api/Data/Migrations/` 入库（`InitialCreate` + `AddUserPasswordHash` + ModelSnapshot）。
 - 四张表：`mnt_User`、`mnt_Ticket`、`mnt_TicketHistory`、`mnt_Approval`，表名与列名统一 `mnt_` 前缀。
 - 实体：`MntUser` / `MntTicket` / `MntTicketHistory` / `MntApproval`，主键 `Guid`，枚举按字符串存储（英文内部值）；`MntUser` 新增 `mnt_PasswordHash`（PBKDF2 哈希，不返回给前端 DTO）。
 - 认证（v2.4）：`POST /api/auth/login`（`username` 即 `EmployeeNo` + 密码）返回 Bearer JWT；所有 `/api/*`（除登录）要求 `Authorization: Bearer <token>`；从 JWT claims 取 `MntUser.Id` 作为服务层 `actorId`；**`X-Demo-User` 演示头已移除**。`/health`、`/demo.html`、`/` 匿名。
 - 规则：BR-01 / BR-02 / BR-03 + 字段级权限 + 审批生命周期（Pending / Approved / Rejected / Cancelled）+ BR-04（仅 Admin 可重开；重开 High 必须重新审批）。
 - 并发（v2.2）：`mnt_Ticket.mnt_Version` 乐观并发版本号（每次写操作 +1，EF 以原始版本作为 UPDATE 条件）；`TicketNumber = Max+1` 撞唯一索引或 SQLite 写锁时清理跟踪并重试。
-- 工作台（v2.3/v2.4）：`src/DataversePrototype/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`。
+- 工作台（v2.3/v2.4）：`src/OpsDesk.Api/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`。
 - 一键演示（v2.3/v2.4）：`scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，登录后完成 PAD 对账）。
 
 ## 2. 表与关系
@@ -138,7 +138,7 @@ JWT 从 `POST /api/auth/login` 获取；`TicketDto` 末尾返回 `version`；更
 
 ## 7. 审批工作台 `/demo.html`（v2.3/v2.4 OpsDesk）
 
-`src/DataversePrototype/wwwroot/demo.html` 是单文件原生静态页（纯 HTML/CSS/JS，无第三方框架/CDN，随 Web SDK 内容根 `wwwroot` 提供）：
+`src/OpsDesk.Api/wwwroot/demo.html` 是单文件原生静态页（纯 HTML/CSS/JS，无第三方框架/CDN，随 Web SDK 内容根 `wwwroot` 提供）：
 
 - **登录框**：用户名（EmployeeNo）+ 密码 → `POST /api/auth/login`；成功后 JWT 存 `sessionStorage`（`opsdesk_token` / `opsdesk_user`），所有 `fetch` 自动带 `Authorization: Bearer <token>`；退出登录清空 sessionStorage；401 时回到登录页并显示错误码（如 `invalid_credentials`）。
 - **High + 未闭环**：左侧固定展示 `priority=High` 且 `status != Closed` 的工单编号 chips（admin 登录后为 `#1 #5 #7`），下方展示当前身份可见的全部工单（Employee 仅见自己 4 条、Engineer 本部门 2 条）。
@@ -207,7 +207,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1 -Usern
 
 匹配失败或登录/API 无法访问时退出码为 1，并输出 `FAIL:` 原因（登录失败提示 login/token 失败）。
 
-**对账进入 `dotnet test` / CI**——`tests/DataversePrototype.Tests/PadCsvConsistencyTests.cs` 直接从仓库根读取同一份 CSV，
+**对账进入 `dotnet test` / CI**——`tests/OpsDesk.Tests/PadCsvConsistencyTests.cs` 直接从仓库根读取同一份 CSV，
 通过 `WebApplicationFactory` 调 API（admin 身份 `GET /api/tickets?priority=High` 过滤未闭环），断言 CSV 与 API 两边均为 `[1,5,7]`，
 随 `dotnet test` 自动执行，无需手工启动 API。
 
@@ -227,19 +227,19 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1 -Usern
 # 方式一：一键演示（推荐，见第 8 节；脚本自动生成临时 Jwt__SigningKey）
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 
-# 方式二：手动运行（默认 http://localhost:18090，数据库 dataverse-prototype.db）
+# 方式二：手动运行（默认 http://localhost:18090，数据库 opsdesk.db）
 # JWT 签名密钥走 User Secrets 或环境变量（>=32 字符，不提交仓库）：
-dotnet user-secrets init --project src/DataversePrototype
-dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/DataversePrototype
+dotnet user-secrets init --project src/OpsDesk.Api
+dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/OpsDesk.Api
 # 或：$env:Jwt__SigningKey = "<随机长密钥>"
 # 启动时执行 Database.Migrate() 建库/升级 + 幂等种子
-dotnet run --project src/DataversePrototype --launch-profile http
+dotnet run --project src/OpsDesk.Api --launch-profile http
 
 # 跑测试（每个测试用临时 SQLite 文件执行 Migrate；API 测试用 WebApplicationFactory 临时库 + 测试专用 JWT 密钥）
-dotnet test tests/DataversePrototype.Tests -c Release
+dotnet test tests/OpsDesk.Tests -c Release
 
 # 新增迁移（改动实体/关系后）
-dotnet ef migrations add <Name> --project src/DataversePrototype --output-dir Data/Migrations
+dotnet ef migrations add <Name> --project src/OpsDesk.Api --output-dir Data/Migrations
 ```
 
 curl 示例（bash；先登录拿 JWT，再带 `Authorization: Bearer`）：
@@ -309,7 +309,7 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
 
 ### Week19（2026-12-16，v2.4 / OpsDesk 真实登录）
 
-- 测试：`tests/DataversePrototype.Tests` **86/86**；全解决方案 **202/202**。
+- 测试：`tests/OpsDesk.Tests` **86/86**；全解决方案 **202/202**。
 - 一键演示（默认模式，退出码 0，对账经 JWT 登录）：见第 8 节输出；`RECONCILE: PASS`。
 - 浏览器 E2E（Playwright + 本机 Edge，输入登录框 `admin / Admin#123`）：
 
@@ -420,11 +420,11 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 - **删除行为**：SQLite 用 `Restrict` / `SetNull` 近似 Dataverse 的 Restrict / Remove Link；`Cascade` 未使用（保护审计轨迹）。
 - **角色范围**：用 `mnt_Ticket.mnt_Department`（创建时取报修人 `mnt_User.mnt_Department`）文本做部门近似（Engineer 仅本部门 Open/InProgress），没有真正的 Business Unit 实体、父子 BU 层级与记录共享。`/api/users` 已在 v2.3 收窄（Employee 自己 / Engineer 本部门 / Admin 全部），但同样基于文本部门。
 - **审批**：`Cancelled` 是 v2.1 原型扩展；重开 High 重新审批在云端可用流/插件在状态变为 Open 时新建审批行实现（或审批记录按轮次分组）；需同步写入 v2.1/v2.2 设计文档。
-- **表结构治理**：原型已改用 EF Core 迁移（`Data/Migrations` 入库：`InitialCreate` + `AddUserPasswordHash`）；由旧 `EnsureCreated` 建出的数据库没有 `__EFMigrationsHistory`，直接 `Migrate` 会因表已存在失败：本地原型可删除旧 `dataverse-prototype.db` 重建，或手工补 baseline（把 `InitialCreate` 标记为已应用）。旧原型库升级到 v2.4 后，已有账号的 `mnt_PasswordHash` 为空（新列默认空串），需删库重建/重跑种子才能登录（新库与 `run-local-demo.ps1` 不受影响）；云端由解决方案（Unmanaged/Managed）+ 发布管线管理。
+- **表结构治理**：原型已改用 EF Core 迁移（`Data/Migrations` 入库：`InitialCreate` + `AddUserPasswordHash`）；由旧 `EnsureCreated` 建出的数据库没有 `__EFMigrationsHistory`，直接 `Migrate` 会因表已存在失败：本地原型可删除旧 `opsdesk.db` 重建，或手工补 baseline（把 `InitialCreate` 标记为已应用）。旧原型库升级到 v2.4 后，已有账号的 `mnt_PasswordHash` 为空（新列默认空串），需删库重建/重跑种子才能登录（新库与 `run-local-demo.ps1` 不受影响）；云端由解决方案（Unmanaged/Managed）+ 发布管线管理。
 - **并发与事务**：原型用整型 `mnt_Version` 乐观并发（UPDATE 条件带旧版本）；Dataverse 对应机制是行版本/ETag 或并发插件，语义相近但实现不同。服务内多步写仍以单次 `SaveChanges` 语义为主，未显式包事务；如后续要求强一致可引入显式事务并补回滚测试。
 - **编号并发**：`TicketNumber = Max+1` + 唯一索引 + 重试仅适用于 SQLite 单机演示；云端应使用 Dataverse 自动编号列（AutoNumber）。
 - **审计**：原型没有 Dataverse 的 Audit History / 列级审计开关；历史表只记录业务动作。
-- **项目命名**：`src/DataversePrototype` 仍是暂用目录/程序集名，品牌已对外使用 OpsDesk；计划 Week20 统一改名/迁移（ADR-0001）。
+- **项目命名**：Week20 已统一改名为 `src/OpsDesk.Api`、`tests/OpsDesk.Tests`、数据库 `opsdesk.db`；历史 Week19 验收记录中的旧名 `DataversePrototype` 保留说明，不改变当时事实。
 - **后续**：真实云端 Dataverse 落地仍「待租户」；PL-900 自测与演示视频后置；阶段三可复用 v2.4 工作台（登录版）、一键演示脚本、三张截图与 5 步演示步骤。
 
 ## 15. 关联
@@ -433,6 +433,6 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 - 业务分析初稿：[business-analysis.md](business-analysis.md)
 - Dataverse 四表模型 v2 / v2.1 规则：[powerplatform-data-model.md](powerplatform-data-model.md)（§1.9）
 - PAD 日报与 Excel 流：[powerplatform-data-model.md](powerplatform-data-model.md) 第 2–3 节、[pad-excel-flow.md](pad-excel-flow.md)
-- 对账脚本：`scripts/verify-pad-high-open.ps1`；一键演示：`scripts/run-local-demo.ps1`；CI 对账测试：`tests/DataversePrototype.Tests/PadCsvConsistencyTests.cs`
-- 工作台：`src/DataversePrototype/wwwroot/demo.html`；截图：`docs/images/demo-workbench-admin.png`、`docs/images/demo-workbench-409-approval-pending.png`、`docs/images/demo-workbench-closed.png`
+- 对账脚本：`scripts/verify-pad-high-open.ps1`；一键演示：`scripts/run-local-demo.ps1`；CI 对账测试：`tests/OpsDesk.Tests/PadCsvConsistencyTests.cs`
+- 工作台：`src/OpsDesk.Api/wwwroot/demo.html`；截图：`docs/images/demo-workbench-admin.png`、`docs/images/demo-workbench-409-approval-pending.png`、`docs/images/demo-workbench-closed.png`
 - Power Platform 全景与 ALM：[powerplatform-fundamentals.md](powerplatform-fundamentals.md)

@@ -1,12 +1,12 @@
 # OpsDesk — 设备维保工单闭环平台
 
 OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 → 高优先级审批 → 关闭 → 重开/复审 → 日报与高优先级清单。
-核心后端由 `src/DataversePrototype` 升级而来（**路径暂用，Week20 统一品牌/改名**），基于 .NET 10 Minimal API + EF Core SQLite，提供真实 JWT/PBKDF2 登录、四表模型、审批↔关闭联动、部门/字段权限、乐观并发、EF Core 迁移、原生审批工作台 `/demo.html` 与 PAD 自动化接入。
+核心后端为 `src/OpsDesk.Api`（Week20 由 `src/DataversePrototype` 统一改名而来），基于 .NET 10 Minimal API + EF Core SQLite，提供真实 JWT/PBKDF2 登录、四表模型、审批↔关闭联动、部门/字段权限、乐观并发、EF Core 迁移、原生审批工作台 `/demo.html` 与 PAD 自动化接入。
 `Maintenance.Api`、Teams Tab/Bot、Graph/SharePoint 保留为 **v0 历史版本 / M365 预研附录**（无 M365 依赖，不作为 Must-have）。
 
 ## 最终项目方向（2026-12-16）
 
-**最终项目方向：C（全栈业务应用/技术顾问）；核心（二次修订）：`DataversePrototype` 升级为 OpsDesk（System of Record）；`Maintenance.Api`/Teams 为 v0/M365 附录；工作台/PAD/业务分析为 Must-have；M365 为附录/Stretch。**
+**最终项目方向：C（全栈业务应用/技术顾问）；核心（二次修订）：OpsDesk（`src/OpsDesk.Api`，Week20 由 `DataversePrototype` 改名）为 System of Record；`Maintenance.Api`/Teams 为 v0/M365 附录；工作台/PAD/业务分析为 Must-have；M365 为附录/Stretch。**
 
 - 最终实战项目 Brief：[FINAL_PROJECT_BRIEF.md](FINAL_PROJECT_BRIEF.md)
 - 核心切换 ADR：[docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)
@@ -32,12 +32,12 @@ powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
 ```powershell
 # 1. 配置 JWT 签名密钥（至少 32 个字符，User Secrets 仅本机生效；禁止提交真实密钥）
-dotnet user-secrets init --project src/DataversePrototype
-dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/DataversePrototype
+dotnet user-secrets init --project src/OpsDesk.Api
+dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/OpsDesk.Api
 # 也可用环境变量：$env:Jwt__SigningKey = "<随机长密钥>"
 
 # 2. 启动（http://localhost:18090，自动 Database.Migrate + 种子）
-dotnet run --project src/DataversePrototype --launch-profile http
+dotnet run --project src/OpsDesk.Api --launch-profile http
 # 3. 打开工作台 http://localhost:18090/demo.html 登录；/health 与 /api/auth/login 匿名可访问
 ```
 
@@ -63,24 +63,24 @@ dotnet run --project src/DataversePrototype --launch-profile http
 
 ```powershell
 # 核心（OpsDesk）测试：86 个（含登录/401/403/角色/工作台契约；原 73 个行为测试全部保留）
-dotnet test tests/DataversePrototype.Tests -c Release
+dotnet test tests/OpsDesk.Tests -c Release
 
 # 全解决方案（OpsDesk 86 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 202）
 dotnet test DotNetM365Learning.sln -c Release
 ```
 
-- `tests/DataversePrototype.Tests`：**86/86**（Model 2 + TicketService 41 + Api 19 + Auth 13 + Migration 1 + Reliability 9 + PadCsv 1）。
-- CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、Docker Build/Health Smoke 三个 job；包含 Dataverse 原型离线测试步骤与 PAD CSV 对账测试。
+- `tests/OpsDesk.Tests`：**86/86**（Model 2 + TicketService 41 + Api 19 + Auth 13 + Migration 1 + Reliability 9 + PadCsv 1）。
+- CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、Docker Build/Health Smoke 三个 job；包含 OpsDesk API 离线测试步骤与 PAD CSV 对账测试。
 
 ## 项目结构
 
 ```
-src/DataversePrototype/  OpsDesk 核心（暂用路径）：Minimal API + EF Core SQLite 迁移 + JWT/PBKDF2 + wwwroot/demo.html 工作台
+src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + JWT/PBKDF2 + wwwroot/demo.html 工作台
   Security/              JwtOptions / JwtTokenService / Pbkdf2PasswordHasher
   Services/              TicketService（业务规则）+ AuthService（登录）
   Data/Migrations/       InitialCreate + AddUserPasswordHash
   Api/                   AuthEndpoints / TicketEndpoints / CurrentUser
-tests/DataversePrototype.Tests/  OpsDesk 测试 86 个（业务/认证/迁移/并发/工作台/PAD 对账）
+tests/OpsDesk.Tests/  OpsDesk 测试 86 个（业务/认证/迁移/并发/工作台/PAD 对账）
 docs/adr/                ADR（0001-core-backend：为何 OpsDesk 为核心、Maintenance.Api 降为 v0）
 docs/business-analysis.md 业务分析初稿（干系人/AS-IS→TO-BE/规则/KPI/非功能/验收）
 scripts/                 run-local-demo.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
@@ -251,7 +251,7 @@ curl -f http://localhost:18080/health/ready
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
   - `tests/TicketBot.Tests`：34 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
-  - `tests/DataversePrototype.Tests`（OpsDesk 核心）：86 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账，以及 Week19 新增的 JWT 登录/401/403/角色/工作台登录契约 13 个），随 `dotnet test`/CI 自动运行。
+  - `tests/OpsDesk.Tests`（OpsDesk 核心）：86 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账，以及 Week19 新增的 JWT 登录/401/403/角色/工作台登录契约 13 个），随 `dotnet test`/CI 自动运行。
   - 全解决方案合计 **202 个测试**。
 
 ```powershell
@@ -259,7 +259,7 @@ curl -f http://localhost:18080/health/ready
 dotnet test tests/Maintenance.Api.Tests
 dotnet test tests/GraphDemo.Tests
 dotnet test tests/TicketBot.Tests
-dotnet test tests/DataversePrototype.Tests -c Release
+dotnet test tests/OpsDesk.Tests -c Release
 
 # 测试 + 覆盖率门禁（Services + Security ≥ 70%）
 ./scripts/check-coverage.ps1
@@ -286,7 +286,7 @@ src/Maintenance.Api/
   Security/        JWT、PBKDF2、角色与策略常量
   Services/        工单与认证服务
   SharePoint/      SharePoint 归档：站点/库/列表解析、HTML、文件上传
-src/DataversePrototype/ OpsDesk 核心（暂用路径）：真实 JWT 登录 + EF Core SQLite 迁移 + wwwroot/demo.html 工作台
+src/OpsDesk.Api/ OpsDesk 核心（暂用路径）：真实 JWT 登录 + EF Core SQLite 迁移 + wwwroot/demo.html 工作台
 src/GraphDemo/     最小 Graph 冒烟载体（delegated / application + mock 测试）
 tools/TicketBot/   设备维修 Bot：Agents SDK（Echo / 工单查询 / Adaptive Card / 主动通知）
 teams-app/tab/     Teams Tab：Vite + React + Fluent UI（登录 / 工单列表 / 关闭）
@@ -442,7 +442,7 @@ $env:SharePoint__ListName = "TicketArchives"
 
 ### OpsDesk 核心（原 v2.3 原型，升级为 v2.4）
 
-`src/DataversePrototype`（Minimal API，暂用路径）+ `tests/DataversePrototype.Tests`（xUnit，86 个测试），在规则 v2.3 基础上加入真实登录（JWT/PBKDF2，替换 `X-Demo-User`）与工作台登录框：
+`src/OpsDesk.Api`（Minimal API，暂用路径）+ `tests/OpsDesk.Tests`（xUnit，86 个测试），在规则 v2.3 基础上加入真实登录（JWT/PBKDF2，替换 `X-Demo-User`）与工作台登录框：
 
 ```powershell
 # 一键演示（自动生成临时 JWT 密钥；默认退出清理 API，-KeepRunning 保留）
@@ -450,10 +450,10 @@ powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
 # 手动运行前需配置 Jwt__SigningKey（见顶部「快速开始（OpsDesk）」）
-dotnet run --project src/DataversePrototype --launch-profile http
+dotnet run --project src/OpsDesk.Api --launch-profile http
 
 # 核心测试（86 个）
-dotnet test tests/DataversePrototype.Tests -c Release
+dotnet test tests/OpsDesk.Tests -c Release
 
 # PAD ↔ API 对账（需 Bearer 登录；脚本默认 admin / Admin#123，先启动 API）
 powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1

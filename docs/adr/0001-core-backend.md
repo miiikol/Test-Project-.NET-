@@ -44,7 +44,7 @@
 ### 成本与代价
 
 - 认证代码在仓库内存在两套（`Maintenance.Api` 与 OpsDesk 各自命名空间），短期有重复；Week22 工程化时可评估抽取共享库，但本周不为抽象而抽象。
-- `src/DataversePrototype` 命名与 OpsDesk 品牌不一致，作为技术债记录，计划 Week20 统一名称。
+- ~~`src/DataversePrototype` 命名与 OpsDesk 品牌不一致，作为技术债记录，计划 Week20 统一名称。~~ **2026-12-16（Week20）已完成**：目录/项目/命名空间统一为 `src/OpsDesk.Api`、`tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`；认证与业务规则未改动。
 - OpsDesk 仍未补 OpenAPI/Scalar、Docker/Compose、附件等 v0 已有能力；列入后续周次 Must-have/工程化。
 - `X-Demo-User` 已移除；旧前端/脚本若仍依赖演示头会得到 401（已同步更新工作台、对账脚本与测试）。
 

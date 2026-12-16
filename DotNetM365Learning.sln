@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -21,9 +21,9 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TicketBot", "tools\TicketBo
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TicketBot.Tests", "tests\TicketBot.Tests\TicketBot.Tests.csproj", "{023B3A45-4A64-4E92-8EA3-586F3EAAF16F}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DataversePrototype", "src\DataversePrototype\DataversePrototype.csproj", "{CD1BBD76-7514-4954-9066-6B42E88300D0}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpsDesk.Api", "src\OpsDesk.Api\OpsDesk.Api.csproj", "{CD1BBD76-7514-4954-9066-6B42E88300D0}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "DataversePrototype.Tests", "tests\DataversePrototype.Tests\DataversePrototype.Tests.csproj", "{A00E6517-34EE-407E-9DB3-40A71206AE75}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "OpsDesk.Tests", "tests\OpsDesk.Tests\OpsDesk.Tests.csproj", "{A00E6517-34EE-407E-9DB3-40A71206AE75}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
