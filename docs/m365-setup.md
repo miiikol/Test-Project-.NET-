@@ -156,6 +156,13 @@ teams login --help    # --device-code
 | 60 | PL-900 模块 1–2 笔记 + 20 题自测 | ✅ | [pl-900-notes.md](pl-900-notes.md) |
 | 61 | 学习进度追踪表 Week1–13 | ✅ | Desktop 工作区 `学习进度追踪表.xlsx`（状态/学时/日期） |
 | 62 | 真实云端 Dataverse / 试用环境 | ⏸ 待租户 | 2026-11-15 起 Developer Plan / Dataverse for Teams 不再新建 |
+| 63 | PAD Excel 流 `HighPriorityOpenTickets`（读 xlsx → High 且未闭环 → CSV + 归档） | ✅ 本机实测 | 9 动作；输出 3 行（#1/#5/#7）+ 归档 `archive/tickets-2026-12-13.xlsx`；见 [pad-excel-flow.md](pad-excel-flow.md) |
+| 64 | 本地 Dataverse v2 原型工程（.NET 10 + EF Core SQLite） | ✅ | `src/DataversePrototype`：四表 `mnt_*`、6 关系（Restrict / SetNull 近似）、种子 3 用户 + 8 工单 |
+| 65 | 服务层 BR-01 / BR-02 / BR-03 + 历史 + 审批 | ✅ | ClosedAt 必填/关闭后锁定字段；InProgress 必填 Assignee；High+Open 生成 Pending 审批；写 `mnt_TicketHistory` |
+| 66 | 最小 API（创建/更新/分配/状态/审批/查询 + X-Demo-User 角色范围） | ✅ 本机冒烟 | 18090；错误 ProblemDetails 400/401/403/404/409；`GET /api/tickets` 范围 8/4/5 |
+| 67 | 原型测试（≥10，覆盖规则/历史/审批） | ✅ | `tests/DataversePrototype.Tests` 31/31；含模型关系测试与 WebApplicationFactory API 测试 |
+| 68 | 原型文档 + README + CI | ✅ | [dataverse-prototype.md](dataverse-prototype.md)；CI 增加 Dataverse prototype tests |
+| 69 | 追踪表 Week14 | ✅ | Desktop 工作区 `学习进度追踪表.xlsx` Week14 状态/学时/日期/备注 |
 
 ## 6. 安全注意
 

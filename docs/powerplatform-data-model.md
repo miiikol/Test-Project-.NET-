@@ -204,4 +204,5 @@ PL-900 模块 1–2 笔记与自测见 [pl-900-notes.md](pl-900-notes.md)。
 
 - Power Platform 全景 / 许可 / 环境 / ALM：[powerplatform-fundamentals.md](powerplatform-fundamentals.md)
 - 阶段二架构与 Tenant Day 清单：[stage2-architecture.md](stage2-architecture.md)
+- 本地 Dataverse v2 原型（四表 / 关系 / BR-01~03 / 最小 API）：[dataverse-prototype.md](dataverse-prototype.md)
 - 现有 API 数据模型见 `src/Maintenance.Api/Data`。
