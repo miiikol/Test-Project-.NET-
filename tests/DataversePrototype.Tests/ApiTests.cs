@@ -16,22 +16,14 @@ public sealed class ApiTests
         Converters = { new JsonStringEnumConverter() }
     };
 
-    private static HttpClient CreateClient(PrototypeApiFactory factory, string? demoUser)
-    {
-        var client = factory.CreateClient();
-        if (demoUser is not null)
-        {
-            client.DefaultRequestHeaders.Add("X-Demo-User", demoUser);
-        }
-
-        return client;
-    }
+    private static Task<HttpClient> LoginAsync(PrototypeApiFactory factory, string username) =>
+        TestAuth.CreateAuthenticatedClientAsync(factory, username);
 
     [Fact]
-    public async Task Health_ReturnsOkWithoutDemoUser()
+    public async Task Health_ReturnsOkWithoutAuthentication()
     {
         using var factory = new PrototypeApiFactory();
-        using var client = CreateClient(factory, null);
+        using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/health");
 
@@ -40,37 +32,34 @@ public sealed class ApiTests
     }
 
     [Fact]
-    public async Task Tickets_WithoutOrUnknownDemoUser_Returns401Problem()
+    public async Task Tickets_WithoutBearerToken_Returns401Problem()
     {
         using var factory = new PrototypeApiFactory();
+        using var client = factory.CreateClient();
 
-        using var noHeader = CreateClient(factory, null);
-        var missing = await noHeader.GetAsync("/api/tickets");
+        var missing = await client.GetAsync("/api/tickets");
+
         Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
         Assert.Contains("application/problem+json", missing.Content.Headers.ContentType?.ToString());
-        Assert.Contains("demo_user_required", await missing.Content.ReadAsStringAsync());
-
-        using var unknown = CreateClient(factory, "nobody");
-        var invalid = await unknown.GetAsync("/api/tickets");
-        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
-        Assert.Contains("demo_user_unknown", await invalid.Content.ReadAsStringAsync());
+        Assert.Contains("Bearer", missing.Headers.WwwAuthenticate.ToString());
+        Assert.Contains("unauthorized", await missing.Content.ReadAsStringAsync());
     }
 
     [Fact]
-    public async Task GetTickets_DemoUserScopes_ReturnExpectedCounts()
+    public async Task GetTickets_AuthenticatedScopes_ReturnExpectedCounts()
     {
         using var factory = new PrototypeApiFactory();
 
-        using var admin = CreateClient(factory, "admin");
+        using var admin = await LoginAsync(factory, "admin");
         var adminTickets = await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions);
         Assert.Equal(8, adminTickets!.Count);
 
-        using var employee = CreateClient(factory, "employee");
+        using var employee = await LoginAsync(factory, "employee");
         var employeeTickets = await employee.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions);
         Assert.Equal(4, employeeTickets!.Count);
         Assert.All(employeeTickets, t => Assert.Equal("employee", t.Requester.EmployeeNo));
 
-        using var engineer = CreateClient(factory, "engineer");
+        using var engineer = await LoginAsync(factory, "engineer");
         var engineerTickets = await engineer.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions);
         Assert.Equal(2, engineerTickets!.Count);
         Assert.Equal([2, 6], engineerTickets.Select(t => t.TicketNumber).ToArray());
@@ -85,8 +74,8 @@ public sealed class ApiTests
     public async Task Approvals_CreateHighOpenThenAdminApproves_UpdatesApprovalAndHistory()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
 
         var createResponse = await employee.PostAsJsonAsync(
             "/api/tickets",
@@ -112,8 +101,8 @@ public sealed class ApiTests
     public async Task FullFlow_CreateAssignInProgressClose_RecordsHistoryAndClosedAt()
     {
         using var factory = new PrototypeApiFactory();
-        using var engineer = CreateClient(factory, "engineer");
-        using var admin = CreateClient(factory, "admin");
+        using var engineer = await LoginAsync(factory, "engineer");
+        using var admin = await LoginAsync(factory, "admin");
 
         var users = await engineer.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions);
         var engineerUser = users!.Single(u => u.EmployeeNo == "engineer");
@@ -159,9 +148,9 @@ public sealed class ApiTests
     public async Task RuleViolations_ReturnExpectedProblemStatusCodes()
     {
         using var factory = new PrototypeApiFactory();
-        using var admin = CreateClient(factory, "admin");
-        using var engineer = CreateClient(factory, "engineer");
-        using var employee = CreateClient(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
+        using var engineer = await LoginAsync(factory, "engineer");
+        using var employee = await LoginAsync(factory, "employee");
 
         var tickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
         var ticket1 = tickets.Single(t => t.TicketNumber == 1); // Production、Open、无负责人
@@ -211,9 +200,9 @@ public sealed class ApiTests
     public async Task EngineerScope_Api_ListsOnlyOwnDepartmentOpenInProgress_AndBlocksDetailAndWrites()
     {
         using var factory = new PrototypeApiFactory();
-        using var admin = CreateClient(factory, "admin");
-        using var engineer = CreateClient(factory, "engineer");
-        using var employee = CreateClient(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
+        using var engineer = await LoginAsync(factory, "engineer");
+        using var employee = await LoginAsync(factory, "employee");
 
         var adminTickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
         var productionOpen = adminTickets.Single(t => t.TicketNumber == 1); // Production、Open
@@ -246,8 +235,8 @@ public sealed class ApiTests
     public async Task EmployeeFieldPermissions_Api_TitleOkPriorityForbidden_ClosedTitleConflict()
     {
         using var factory = new PrototypeApiFactory();
-        using var admin = CreateClient(factory, "admin");
-        using var employee = CreateClient(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
 
         var tickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
         var ownOpen = tickets.Single(t => t.TicketNumber == 1);   // employee、Open、High
@@ -276,8 +265,8 @@ public sealed class ApiTests
     public async Task HighOpen_CloseRequiresApproval_ThenApprovedCanClose_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
 
         var createResponse = await employee.PostAsJsonAsync(
             "/api/tickets", new CreateTicketRequest("高压泵异常", "EQ-500", TicketPriority.High), JsonOptions);
@@ -306,9 +295,9 @@ public sealed class ApiTests
     public async Task RejectedApproval_ResubmitThenApproveAndClose_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var engineer = CreateClient(factory, "engineer");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var engineer = await LoginAsync(factory, "engineer");
+        using var admin = await LoginAsync(factory, "admin");
 
         var createResponse = await employee.PostAsJsonAsync(
             "/api/tickets", new CreateTicketRequest("高温报警", "EQ-501", TicketPriority.High), JsonOptions);
@@ -355,8 +344,8 @@ public sealed class ApiTests
     public async Task DowngradeHigh_CancelsApprovalAndAllowsNormalClose_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
 
         var createResponse = await employee.PostAsJsonAsync(
             "/api/tickets", new CreateTicketRequest("冷却塔异常", "EQ-502", TicketPriority.High), JsonOptions);
@@ -384,8 +373,8 @@ public sealed class ApiTests
     public async Task ReopenHighTicket_RequiresNewApproval_E2E()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
 
         var createResponse = await employee.PostAsJsonAsync(
             "/api/tickets", new CreateTicketRequest("重开重新审批", "EQ-610", TicketPriority.High), JsonOptions);
@@ -426,8 +415,8 @@ public sealed class ApiTests
     public async Task ReopenMediumTicket_ClosesDirectlyWithoutApproval_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var engineer = CreateClient(factory, "engineer");
-        using var admin = CreateClient(factory, "admin");
+        using var engineer = await LoginAsync(factory, "engineer");
+        using var admin = await LoginAsync(factory, "admin");
 
         var users = (await engineer.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
         var engineerUser = users.Single(u => u.EmployeeNo == "engineer");
@@ -463,8 +452,8 @@ public sealed class ApiTests
     public async Task SameVersionUpdate_OneSuccessOneConflict_NoSilentOverwrite_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var admin = CreateClient(factory, "admin");
-        using var employee = CreateClient(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
 
         var tickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
         var ticket1 = tickets.Single(t => t.TicketNumber == 1);
@@ -488,7 +477,7 @@ public sealed class ApiTests
     public async Task ConcurrentCreates_ReturnDistinctTicketNumbers_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var engineer = CreateClient(factory, "engineer");
+        using var engineer = await LoginAsync(factory, "engineer");
 
         var tasks = Enumerable.Range(0, 4).Select(i => engineer.PostAsJsonAsync(
             "/api/tickets",
@@ -507,8 +496,8 @@ public sealed class ApiTests
     public async Task CloseHigh_ReturnsSpecificApprovalErrorCodes_Api()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var admin = await LoginAsync(factory, "admin");
 
         var createResponse = await employee.PostAsJsonAsync(
             "/api/tickets", new CreateTicketRequest("错误码测试", "EQ-612", TicketPriority.High), JsonOptions);
@@ -535,9 +524,9 @@ public sealed class ApiTests
     public async Task Users_Api_ScopeNarrowing_EmployeeSelf_EngineerDepartment_AdminAll()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
-        using var engineer = CreateClient(factory, "engineer");
-        using var admin = CreateClient(factory, "admin");
+        using var employee = await LoginAsync(factory, "employee");
+        using var engineer = await LoginAsync(factory, "engineer");
+        using var admin = await LoginAsync(factory, "admin");
 
         var employeeUsers = (await employee.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
         Assert.Equal(["employee"], employeeUsers.Select(u => u.EmployeeNo).ToArray());
@@ -554,15 +543,16 @@ public sealed class ApiTests
     public async Task DemoPage_IsServed_AndContainsWorkbenchAndSubErrorCodes()
     {
         using var factory = new PrototypeApiFactory();
-        using var client = CreateClient(factory, null);
+        using var client = factory.CreateClient();
 
         var response = await client.GetAsync("/demo.html");
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Contains("text/html", response.Content.Headers.ContentType?.ToString());
         var html = await response.Content.ReadAsStringAsync();
-        Assert.Contains("维修工单审批工作台", html);
-        Assert.Contains("data-user=\"admin\"", html);
+        Assert.Contains("OpsDesk", html);
+        Assert.Contains("type=\"password\"", html);
+        Assert.Contains("/api/auth/login", html);
         Assert.Contains("/api/tickets", html);
         Assert.Contains("approval_pending", html);
     }

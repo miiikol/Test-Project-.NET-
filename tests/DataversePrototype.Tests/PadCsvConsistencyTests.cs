@@ -26,8 +26,7 @@ public sealed class PadCsvConsistencyTests
         Assert.Equal([1, 5, 7], csvIds);
 
         using var factory = new PrototypeApiFactory();
-        using var admin = factory.CreateClient();
-        admin.DefaultRequestHeaders.Add("X-Demo-User", "admin");
+        using var admin = await TestAuth.CreateAuthenticatedClientAsync(factory, "admin");
 
         var tickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets?priority=High", JsonOptions))!;
         var apiIds = tickets

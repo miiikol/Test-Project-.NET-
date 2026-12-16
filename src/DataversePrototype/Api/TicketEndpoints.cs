@@ -8,13 +8,11 @@ public static class TicketEndpoints
 {
     public static void MapDataverseEndpoints(this WebApplication app)
     {
-        var api = app.MapGroup("/api").AddEndpointFilter<DemoUserFilter>();
+        // Week19：所有 /api/*（除 /api/auth/login）都要求 Bearer JWT；不再接受 X-Demo-User 演示头。
+        var api = app.MapGroup("/api").RequireAuthorization();
 
         api.MapGet("/users", async (HttpContext http, TicketService service, CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.GetUsersAsync(actor.Id, ct));
-        });
+            Results.Ok(await service.GetUsersAsync(CurrentUser.GetUserId(http), ct)));
 
         api.MapGet("/tickets", async (
             HttpContext http,
@@ -22,28 +20,16 @@ public static class TicketEndpoints
             TicketStatus? status,
             TicketPriority? priority,
             CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.GetTicketsAsync(actor.Id, status, priority, ct));
-        });
+            Results.Ok(await service.GetTicketsAsync(CurrentUser.GetUserId(http), status, priority, ct)));
 
         api.MapGet("/tickets/{id:guid}", async (HttpContext http, TicketService service, Guid id, CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.GetTicketAsync(actor.Id, id, ct));
-        });
+            Results.Ok(await service.GetTicketAsync(CurrentUser.GetUserId(http), id, ct)));
 
         api.MapGet("/tickets/{id:guid}/history", async (HttpContext http, TicketService service, Guid id, CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.GetHistoryAsync(actor.Id, id, ct));
-        });
+            Results.Ok(await service.GetHistoryAsync(CurrentUser.GetUserId(http), id, ct)));
 
         api.MapGet("/tickets/{id:guid}/approvals", async (HttpContext http, TicketService service, Guid id, CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.GetApprovalsAsync(actor.Id, id, ct));
-        });
+            Results.Ok(await service.GetApprovalsAsync(CurrentUser.GetUserId(http), id, ct)));
 
         api.MapPost("/tickets", async (
             HttpContext http,
@@ -51,8 +37,7 @@ public static class TicketEndpoints
             CreateTicketRequest request,
             CancellationToken ct) =>
         {
-            var actor = DemoUserFilter.GetActor(http);
-            var created = await service.CreateAsync(actor.Id, request, ct);
+            var created = await service.CreateAsync(CurrentUser.GetUserId(http), request, ct);
             return Results.Created($"/api/tickets/{created.Ticket.Id}", created);
         });
 
@@ -62,10 +47,7 @@ public static class TicketEndpoints
             Guid id,
             UpdateTicketRequest request,
             CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.UpdateAsync(actor.Id, id, request, ct));
-        });
+            Results.Ok(await service.UpdateAsync(CurrentUser.GetUserId(http), id, request, ct)));
 
         api.MapPost("/tickets/{id:guid}/assign", async (
             HttpContext http,
@@ -73,10 +55,7 @@ public static class TicketEndpoints
             Guid id,
             AssignTicketRequest request,
             CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.AssignAsync(actor.Id, id, request, ct));
-        });
+            Results.Ok(await service.AssignAsync(CurrentUser.GetUserId(http), id, request, ct)));
 
         api.MapPost("/tickets/{id:guid}/status", async (
             HttpContext http,
@@ -84,10 +63,7 @@ public static class TicketEndpoints
             Guid id,
             ChangeStatusRequest request,
             CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.ChangeStatusAsync(actor.Id, id, request, ct));
-        });
+            Results.Ok(await service.ChangeStatusAsync(CurrentUser.GetUserId(http), id, request, ct)));
 
         api.MapPost("/tickets/{id:guid}/approvals", async (
             HttpContext http,
@@ -95,19 +71,13 @@ public static class TicketEndpoints
             Guid id,
             DecideApprovalRequest request,
             CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.DecideApprovalAsync(actor.Id, id, request, ct));
-        });
+            Results.Ok(await service.DecideApprovalAsync(CurrentUser.GetUserId(http), id, request, ct)));
 
         api.MapPost("/tickets/{id:guid}/approvals/resubmit", async (
             HttpContext http,
             TicketService service,
             Guid id,
             CancellationToken ct) =>
-        {
-            var actor = DemoUserFilter.GetActor(http);
-            return Results.Ok(await service.ResubmitApprovalAsync(actor.Id, id, ct));
-        });
+            Results.Ok(await service.ResubmitApprovalAsync(CurrentUser.GetUserId(http), id, ct)));
     }
 }
