@@ -10,8 +10,11 @@ public static class TicketEndpoints
     {
         var api = app.MapGroup("/api").AddEndpointFilter<DemoUserFilter>();
 
-        api.MapGet("/users", async (TicketService service, CancellationToken ct) =>
-            Results.Ok(await service.GetUsersAsync(ct)));
+        api.MapGet("/users", async (HttpContext http, TicketService service, CancellationToken ct) =>
+        {
+            var actor = DemoUserFilter.GetActor(http);
+            return Results.Ok(await service.GetUsersAsync(actor.Id, ct));
+        });
 
         api.MapGet("/tickets", async (
             HttpContext http,

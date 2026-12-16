@@ -11,9 +11,18 @@ namespace DataversePrototype.Services;
 /// </summary>
 public sealed class TicketService(DataverseDbContext db)
 {
-    public async Task<IReadOnlyList<UserDto>> GetUsersAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<UserDto>> GetUsersAsync(Guid actorId, CancellationToken ct = default)
     {
-        var users = await db.Users.AsNoTracking().OrderBy(u => u.EmployeeNo).ToListAsync(ct);
+        var actor = await RequireUserAsync(actorId, ct);
+        // Week17 P1 范围收窄：Employee 只看自己；Engineer 看本部门；Admin 看全部。
+        var query = db.Users.AsNoTracking().AsQueryable();
+        query = actor.Role switch
+        {
+            UserRole.Admin => query,
+            UserRole.Engineer => query.Where(u => u.Department == actor.Department),
+            _ => query.Where(u => u.Id == actor.Id)
+        };
+        var users = await query.OrderBy(u => u.EmployeeNo).ToListAsync(ct);
         return users.Select(ToDto).ToList();
     }
 

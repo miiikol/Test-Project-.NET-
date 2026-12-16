@@ -117,9 +117,9 @@ erDiagram
 4. **托管解决方案里业务规则改错怎么回滚？** 通过解决方案层（Solution Layer）删除上层托管层并发布上一版本，
    或在开发环境修正后重新导出托管 solution 升级。
 
-### 1.9 v2.1 / v2.2 原型补充规则（本地原型已验证）
+### 1.9 v2.1 / v2.2 / v2.3 原型补充规则（本地原型已验证）
 
-> 以下规则在本地原型 `src/DataversePrototype` 落地并经 67 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
+> 以下规则在本地原型 `src/DataversePrototype` 落地并经 73 个测试验证，细则见 [dataverse-prototype.md](dataverse-prototype.md)。
 
 1. **部门 / BU 记录范围一致**：`mnt_Ticket` 增加 `mnt_Department`（创建时取报修人部门，避免换报修人后范围漂移）。`Employee` 只看自己创建的工单；`Engineer` 只看**本部门**（按工单 `mnt_Department`）且状态为 `Open` / `InProgress` 的工单；`Admin` 看全部。
    列表、详情、历史、审批查询与更新/分配/状态流转等写操作使用同一范围判定（越权返回 403）。
@@ -131,6 +131,7 @@ erDiagram
 7. **关闭校验 409 细分（v2.2）**：`ApprovalRequired = true` 关闭失败时按原因返回子错误码 `approval_pending` / `approval_rejected` / `approval_missing`（ProblemDetails `extensions.code`）。
 8. **乐观并发（v2.2）**：`mnt_Ticket.mnt_Version` 作为并发令牌，写操作成功后递增；同版本两个请求更新时一个成功、另一个 409 `concurrency_conflict`，不静默覆盖。
 9. **编号并发与迁移（v2.2）**：`TicketNumber = Max+1` 并发冲突或 SQLite 写锁忙时清理跟踪后重试，耗尽返回 409 `ticket_number_conflict`（云端应改用自动编号列）；建库改用 EF Core 迁移（`Database.Migrate()`，迁移文件入库），不再使用 `EnsureCreated`。
+10. **工作台、一键演示与用户列表范围（v2.3）**：新增原生静态审批工作台 `/demo.html`（身份切换、High + 未闭环 `#1/#5/#7`、审批/驳回/关闭/重开/重发、显示 409 子错误码）与一键脚本 `scripts/run-local-demo.ps1`；`GET /api/users` 按身份收窄（Employee 自己 / Engineer 本部门 / Admin 全部）。
 
 ## 2. PAD 桌面流：读 CSV → 生成日报
 
