@@ -1,5 +1,18 @@
-# OpsDesk 多阶段构建：SDK 镜像编译发布，运行时镜像只带产物
+# OpsDesk 多阶段构建：Node 构建新版前端 → SDK 编译发布 API → 运行时镜像只带产物
 # 仅用于本地/演示容器；生产部署前请评估种子账号、OpenAPI 开关与 JWT/限流边界（见 docs/opsdesk-ops.md）
+# 前端（apps/opsdesk-web）构建产物在镜像内输出到 wwwroot/app，由 API 同源托管在 /app/。
+
+FROM node:24-alpine AS web-build
+WORKDIR /src/apps/opsdesk-web
+
+# 先只复制包清单安装依赖，利用层缓存
+COPY apps/opsdesk-web/package.json apps/opsdesk-web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+
+COPY apps/opsdesk-web/ ./
+# vite.config.ts 的 outDir 指向 ../../src/OpsDesk.Api/wwwroot/app（即 /src/src/OpsDesk.Api/wwwroot/app）
+RUN npm run build
+
 FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
@@ -8,6 +21,8 @@ COPY src/OpsDesk.Api/OpsDesk.Api.csproj src/OpsDesk.Api/
 RUN dotnet restore src/OpsDesk.Api/OpsDesk.Api.csproj
 
 COPY src/OpsDesk.Api/ src/OpsDesk.Api/
+# 用容器内重新构建的前端产物覆盖（不依赖本机/仓库里的生成物）
+COPY --from=web-build /src/src/OpsDesk.Api/wwwroot/app/ src/OpsDesk.Api/wwwroot/app/
 RUN dotnet publish src/OpsDesk.Api/OpsDesk.Api.csproj \
     -c Release \
     -o /app/publish \
@@ -16,7 +31,7 @@ RUN dotnet publish src/OpsDesk.Api/OpsDesk.Api.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
 WORKDIR /app
 
-# 容器内统一监听 8080，由 compose 或云平台映射到外部端口
+# 容器内统一监听 8080，由云平台或 compose 映射到外部端口
 ENV ASPNETCORE_URLS=http://+:8080 \
     DOTNET_NOLOGO=true \
     DOTNET_CLI_TELEMETRY_OPTOUT=true

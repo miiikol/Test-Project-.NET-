@@ -1,5 +1,6 @@
 **/bin
 **/obj
+**/node_modules
 **/.vs
 **/.vscode
 **/TestResults
@@ -8,6 +9,7 @@
 **/*.db-shm
 **/*.db-wal
 **/*.user
+**/*.tsbuildinfo
 .git
 .gitignore
 .github
@@ -18,3 +20,5 @@ exports
 archive
 efbundle*
 README.md
+# 前端产物在 Docker 多阶段构建中重新生成，不依赖本机构建输出
+src/OpsDesk.Api/wwwroot/app

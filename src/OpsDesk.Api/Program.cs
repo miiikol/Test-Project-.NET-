@@ -212,6 +212,19 @@ app.Use(async (context, next) =>
     }
 });
 
+// 新版前端（apps/opsdesk-web 构建产物托管在 wwwroot/app，hash 路由）：/app 补斜杠以便静态默认页命中。
+// 注意用精确路径判断，避免把 /app/ 也重定向造成循环。
+app.Use(async (context, next) =>
+{
+    if (string.Equals(context.Request.Path.Value, "/app", StringComparison.OrdinalIgnoreCase))
+    {
+        context.Response.Redirect("/app/");
+        return;
+    }
+
+    await next();
+});
+
 // 最小审批工作台：访问项目 wwwroot 下的原生静态页 /demo.html（不引前端框架）。
 app.UseDefaultFiles();
 app.UseStaticFiles();
