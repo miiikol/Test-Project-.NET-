@@ -101,6 +101,9 @@ public sealed class MntTicket
 
     public bool ApprovalRequired { get; set; }
 
+    /// <summary>乐观并发版本号：每次工单变更递增，EF 以其原始值作为 UPDATE 条件（mnt_Version）。</summary>
+    public int Version { get; set; } = 1;
+
     public List<MntTicketHistory> History { get; set; } = [];
 
     public List<MntApproval> Approvals { get; set; } = [];

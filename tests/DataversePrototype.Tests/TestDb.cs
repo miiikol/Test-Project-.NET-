@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace DataversePrototype.Tests;
 
-/// <summary>每个测试独立的 SQLite 内存库：EnsureCreated + 写入与生产原型一致的种子。</summary>
+/// <summary>每个测试独立的 SQLite 内存库：执行 EF Core 迁移 + 写入与生产原型一致的种子。</summary>
 internal sealed class TestDb : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -20,7 +20,8 @@ internal sealed class TestDb : IDisposable
         _connection.Open();
         var options = new DbContextOptionsBuilder<DataverseDbContext>().UseSqlite(_connection).Options;
         Db = new DataverseDbContext(options);
-        Db.Database.EnsureCreated();
+        // 与生产启动一致：通过 EF Core 迁移建库，确保迁移文件本身也被每个测试验证。
+        Db.Database.Migrate();
         PrototypeSeeder.Seed(Db);
         Service = new TicketService(Db);
     }

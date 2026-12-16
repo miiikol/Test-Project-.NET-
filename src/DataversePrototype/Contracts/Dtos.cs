@@ -11,19 +11,22 @@ public sealed record CreateTicketRequest(
 public sealed record UpdateTicketRequest(
     string? Title = null,
     string? Device = null,
-    TicketPriority? Priority = null);
+    TicketPriority? Priority = null,
+    int? Version = null);
 
-public sealed record AssignTicketRequest(Guid AssigneeId);
+public sealed record AssignTicketRequest(Guid AssigneeId, int? Version = null);
 
 public sealed record ChangeStatusRequest(
     TicketStatus Status,
     DateTime? ClosedAt = null,
-    string? Note = null);
+    string? Note = null,
+    int? Version = null);
 
 public sealed record DecideApprovalRequest(
     ApprovalDecision Decision,
     Guid? ApprovalId = null,
-    string? Comment = null);
+    string? Comment = null,
+    int? Version = null);
 
 public sealed record UserDto(
     Guid Id,
@@ -45,7 +48,8 @@ public sealed record TicketDto(
     UserDto? Assignee,
     DateTime CreatedAt,
     DateTime? ClosedAt,
-    bool ApprovalRequired);
+    bool ApprovalRequired,
+    int Version);
 
 public sealed record HistoryDto(
     Guid Id,

@@ -41,6 +41,7 @@ public sealed class DataverseDbContext(DbContextOptions<DataverseDbContext> opti
         ticket.Property(t => t.CreatedAt).HasColumnName("mnt_CreatedAt");
         ticket.Property(t => t.ClosedAt).HasColumnName("mnt_ClosedAt");
         ticket.Property(t => t.ApprovalRequired).HasColumnName("mnt_ApprovalRequired");
+        ticket.Property(t => t.Version).HasColumnName("mnt_Version").IsConcurrencyToken();
         ticket.HasIndex(t => t.TicketNumber).IsUnique();
         ticket.HasIndex(t => t.Status);
 
