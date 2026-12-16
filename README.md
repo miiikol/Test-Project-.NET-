@@ -14,6 +14,7 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 - 核心规则与 API（v2.4 / OpsDesk）：[docs/dataverse-prototype.md](docs/dataverse-prototype.md)
 - Dataverse 模型与 PAD：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)、[docs/pad-excel-flow.md](docs/pad-excel-flow.md)、**Week21 实时闭环 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)**
 - 运维与安全边界（Week22）：[docs/opsdesk-ops.md](docs/opsdesk-ops.md)
+- **新版 Web 前端（Week23，`/app/`）：[docs/opsdesk-web.md](docs/opsdesk-web.md)**
 - 阶段三验收（无租户版）：[ACCEPTANCE_STAGE3.md](ACCEPTANCE_STAGE3.md)
 - 5 步演示脚本：[docs/dataverse-prototype.md](docs/dataverse-prototype.md) §10
 
@@ -26,7 +27,8 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
-# 浏览器打开 http://127.0.0.1:18090/demo.html ，用 admin / Admin#123 登录
+# 浏览器打开 http://127.0.0.1:18090/app/ （新版 Web 前端，推荐；需先构建 apps/opsdesk-web）
+# 或旧版保底 http://127.0.0.1:18090/demo.html ，用 admin / Admin#123 登录
 # 然后在 Power Automate Desktop 手动运行 TicketDailyReport 与 HighPriorityOpenTickets_Live（读 exports\opsdesk-tickets.csv），
 # 最后运行：powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 ```
@@ -43,7 +45,7 @@ dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --proje
 
 # 2. 启动（http://localhost:18090，自动 Database.Migrate + 种子）
 dotnet run --project src/OpsDesk.Api --launch-profile http
-# 3. 打开工作台 http://localhost:18090/demo.html 登录；/health 与 /api/auth/login 匿名可访问
+# 3. 打开新版前端 http://localhost:18090/app/ 或保底工作台 http://localhost:18090/demo.html 登录；/health 与 /api/auth/login 匿名可访问
 ```
 
 **认证契约（Week19 起）**：`POST /api/auth/login`（请求 `{ "username": "admin", "password": "..." }`，用户名即 `EmployeeNo`）返回 `{ accessToken, tokenType: "Bearer", expiresAt, user }`；**所有 `/api/*`（除登录）必须携带 `Authorization: Bearer <token>`**，`X-Demo-User` 演示头已移除；`/health`、`/demo.html`、`/` 匿名。
@@ -63,6 +65,38 @@ dotnet run --project src/OpsDesk.Api --launch-profile http
 | admin 仪表概览 + 列表 + 详情 | 关闭 Pending → 409 approval_pending | employee 视角（4 条、按钮禁用、无导出） |
 | --- | --- | --- |
 | ![admin 工作台](docs/images/opsdesk-admin-dashboard.png) | ![409 approval_pending](docs/images/opsdesk-approval-409.png) | ![employee 视角](docs/images/opsdesk-employee-view.png) |
+
+### 新版 Web 前端（Week23，`apps/opsdesk-web` → `/app/`）
+
+复用 `teams-app/tab` 的 React 19 + TypeScript + Vite 8 + Fluent UI 9 技术栈，独立应用 `apps/opsdesk-web`，构建产物由 `OpsDesk.Api` 同源托管在 `/app/`（hash 路由；`/app` → `/app/` 重定向；`/demo.html` 保留为保底）。页面：登录、App Shell（响应式侧栏/当前用户与角色/退出）、Dashboard（KPI + 状态/优先级分布 + 近期工单 + 待审批队列）、工单列表（筛选/排序/分页/移动卡片/空态错态）、工单详情（审批/关闭/重开/重新发起/409 中文可读 + 确认弹窗 + 禁用原因）、审批队列（Admin，带意见通过/驳回后自动刷新）、导出与报表（CSV 导出、High+未闭环、PAD 三步演示）。详见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
+
+```powershell
+# 1) 构建前端 → src\OpsDesk.Api\wwwroot\app（产物已 gitignore，需先构建）
+cd apps\opsdesk-web
+npm ci
+npm run build
+
+# 2) 启动 API（或 run-local-demo.ps1 -KeepRunning）后访问 http://127.0.0.1:18090/app/
+# 开发模式：API 起在 18090，Vite 5174 代理 /api、/health → http://127.0.0.1:18090/app/
+npm run dev
+
+# 3) 一键 E2E（Playwright + 本机 Edge，30 checks：登录→Dashboard→409→审批→关闭→重开→导出→审批队列→390px→角色）
+powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir D:\work\dotnet-m365-learning\docs\images
+```
+
+| 登录 | 仪表盘 | 工单详情 + 409 拦截 |
+| --- | --- | --- |
+| ![登录](docs/images/opsdesk-web-login.png) | ![仪表盘](docs/images/opsdesk-web-dashboard.png) | ![409](docs/images/opsdesk-web-approval-409.png) |
+
+| 关闭成功 | 重开 High 新建 Pending | 导出与报表 |
+| --- | --- | --- |
+| ![关闭](docs/images/opsdesk-web-ticket-closed.png) | ![重开](docs/images/opsdesk-web-ticket-reopened.png) | ![报表](docs/images/opsdesk-web-reports.png) |
+
+| 审批队列 | 390px 仪表盘 | 390px 工单 |
+| --- | --- | --- |
+| ![审批队列](docs/images/opsdesk-web-approvals.png) | ![移动端仪表盘](docs/images/opsdesk-web-mobile-dashboard.png) | ![移动端工单](docs/images/opsdesk-web-mobile-tickets.png) |
+
+> 明确不做：深色模式、国际化、拖拽看板、复杂动画、假数据图表、通知中心、移动 App、SSO/Entra、聊天/Copilot。
 
 ### OpenAPI / Scalar 与 CSV 导出（Week20）
 
@@ -93,7 +127,7 @@ Invoke-WebRequest -Uri 'http://localhost:18090/api/exports/tickets.csv?priority=
 $env:JWT_SIGNING_KEY = -join ((1..48) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })
 docker compose -f docker-compose.opsdesk.yml up -d --build
 # 等待 healthy：docker compose -f docker-compose.opsdesk.yml ps
-# 工作台 http://localhost:18090/demo.html （admin / Admin#123，仅本地演示种子）
+# 新版前端 http://localhost:18090/app/ ；旧版保底 http://localhost:18090/demo.html （admin / Admin#123，仅本地演示种子）
 # 导出/持久化/重置/安全边界见 docs/opsdesk-ops.md
 docker compose -f docker-compose.opsdesk.yml down      # 停止，保留命名卷 opsdesk-data
 docker compose -f docker-compose.opsdesk.yml down -v   # 清空数据卷（下次启动重新种子）
@@ -104,31 +138,34 @@ docker compose -f docker-compose.opsdesk.yml down -v   # 清空数据卷（下�
 ### 测试与 CI（当前仓库状态）
 
 ```powershell
-# 核心（OpsDesk）测试：103 个（含登录/401/403/角色/工作台/导出/OpenAPI/种子与文档开关/限流/事务原子性）
+# 核心（OpsDesk）测试：104 个（含登录/401/403/角色/工作台/导出/OpenAPI/种子与文档开关/限流/事务原子性/新版前端静态路由）
 dotnet test tests/OpsDesk.Tests -c Release
 
-# 全解决方案（OpsDesk 103 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 219）
+# 全解决方案（OpsDesk 104 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 220）
 dotnet test DotNetM365Learning.sln -c Release
 ```
 
-- `tests/OpsDesk.Tests`：**103/103**（Model 2 + TicketService 41 + Api 19 + Auth 14 + Export 8 + OpsHardening 8 + Migration 1 + Reliability 9 + PadCsv 1）。
-- CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、OpsDesk Docker Build/Smoke、Docker Build/Health Smoke 四个 job；包含 OpsDesk API 离线测试步骤与 PAD CSV 对账测试；PAD 桌面 GUI 不进 CI。
+- `tests/OpsDesk.Tests`：**104/104**（Model 2 + TicketService 41 + Api 20 + Auth 14 + Export 8 + OpsHardening 8 + Migration 1 + Reliability 9 + PadCsv 1）。
+- CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、**OpsDesk Web Build**（`npm ci` + `npm run build` + 上传 `wwwroot/app`）、OpsDesk Docker Build/Smoke（含 `/app/` 静态壳冒烟）、Docker Build/Health Smoke 五个 job；包含 OpsDesk API 离线测试步骤与 PAD CSV 对账测试；PAD 桌面 GUI 与浏览器 E2E 不进 CI（E2E 由 `scripts/run-web-e2e.ps1` 本机执行）。
 
 ## 项目结构
 
 ```
-src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + JWT/PBKDF2 + wwwroot/demo.html 工作台
+src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + JWT/PBKDF2 + wwwroot/demo.html 保底工作台 + wwwroot/app（新版前端构建产物，gitignore）
   Security/              JwtOptions / JwtTokenService / Pbkdf2PasswordHasher
   Services/              TicketService（业务规则+导出查询）+ AuthService（登录）
   Data/                  EF Core 迁移（InitialCreate + AddUserPasswordHash）+ SQLite（opsdesk.db / 容器 /app/data）
   Api/                   AuthEndpoints / TicketEndpoints / ExportEndpoints / CurrentUser
   登录限流               Program.cs 中 Rate Limiter 策略（5 次/分钟/IP，超限 429）
-Dockerfile.opsdesk + docker-compose.opsdesk.yml  OpsDesk 本地演示容器（非 root / healthcheck / 数据卷）
-tests/OpsDesk.Tests/     OpsDesk 测试 103 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/开关/限流/原子性/PAD 对账）
+  静态托管               /app 精确路径重定向 + UseDefaultFiles/UseStaticFiles（/demo.html 保底）
+apps/opsdesk-web/        新版 Web 前端（Week23）：React 19 + TS + Vite 8 + Fluent UI 9；构建到 src/OpsDesk.Api/wwwroot/app；e2e Playwright 脚本
+Dockerfile.opsdesk + docker-compose.opsdesk.yml  OpsDesk 本地演示容器（node 构建前端 → sdk 发布 → 非 root runtime / healthcheck / 数据卷）
+tests/OpsDesk.Tests/     OpsDesk 测试 104 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/开关/限流/原子性/PAD 对账/前端静态路由）
 docs/adr/                ADR（0001-core-backend：为何 OpsDesk 为核心、Maintenance.Api 降为 v0）
 docs/business-analysis.md 业务分析（干系人/AS-IS→TO-BE/规则/KPI/非功能/导出字段映射）
 docs/opsdesk-ops.md      运维与安全边界（本地 vs Docker、环境变量、数据卷/重置、限流、事务审计）
-scripts/                 run-local-demo.ps1、export-opsdesk-tickets.ps1、verify-pad-live.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
+docs/opsdesk-web.md      新版 Web 前端（技术栈、目录、路由页面、认证、状态、E2E、构建集成、边界）
+scripts/                 run-local-demo.ps1、run-web-e2e.ps1、export-opsdesk-tickets.ps1、verify-pad-live.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
 src/Maintenance.Api/     v0 历史版本（JWT/OpenAPI/Docker/Teams 预研参考，不参与 OpsDesk 主流程）
 src/GraphDemo/           v0 M365 预研（Graph mock 测试）
 tools/TicketBot/         v0 Teams Bot（Agents SDK，本地 Playground）
@@ -296,8 +333,8 @@ curl -f http://localhost:18080/health/ready
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
   - `tests/TicketBot.Tests`：34 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
-  - `tests/OpsDesk.Tests`（OpsDesk 核心）：95 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账、JWT 登录/401/403/角色/工作台契约、Week20 的 CSV 导出 8 个与工作台产品化契约 1 个），随 `dotnet test`/CI 自动运行。
-  - 全解决方案合计 **211 个测试**。
+  - `tests/OpsDesk.Tests`（OpsDesk 核心）：104 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账、JWT 登录/401/403/角色/工作台契约、Week20 的 CSV 导出 8 个与工作台产品化契约 1 个、Week22 安全开关/限流/原子性 8 个、Week23 `/app` 重定向 1 个），随 `dotnet test`/CI 自动运行。
+  - 全解决方案合计 **220 个测试**。
 
 ```powershell
 # 本地跑测试
@@ -375,6 +412,7 @@ scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-hi
 | PAD Excel 流 v1（高优先级未闭环 → CSV + 归档，静态样例输入，保留作历史证据） | ✅ [docs/pad-excel-flow.md](docs/pad-excel-flow.md) |
 | OpsDesk ↔ PAD 实时导出闭环（Week21：导出脚本、日报读实时导出、`HighPriorityOpenTickets_Live`、归档、`verify-pad-live.ps1`） | ✅ [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md) |
 | OpsDesk 运维加固（Week22：Seed/OpenAPI 开关、登录限流 429、事务原子性测试、Dockerfile.opsdesk + compose、数据卷/healthcheck/非 root） | ✅ [docs/opsdesk-ops.md](docs/opsdesk-ops.md) |
+| OpsDesk 新版 Web 前端（Week23：React 19 + TS + Vite 8 + Fluent UI 9 → `/app/`；登录/仪表盘/工单列表/详情/审批队列/导出报表；E2E 30 checks + 10 张截图；CI `OpsDesk Web Build` + Docker 前端阶段） | ✅ [docs/opsdesk-web.md](docs/opsdesk-web.md) |
 | PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
@@ -489,9 +527,9 @@ $env:SharePoint__ListName = "TicketArchives"
   - v1（Week14 历史证据，保留）`HighPriorityOpenTickets`：读 `samples/powerplatform/tickets.xlsx` → 3 行 CSV + `archive\tickets-2026-12-13.xlsx`；见 [docs/pad-excel-flow.md](docs/pad-excel-flow.md)
 - 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
 
-### OpsDesk 核心（v2.5，Week20 命名产品化 + Week21 PAD 实时 + Week22 运维加固）
+### OpsDesk 核心（v2.5，Week20 命名产品化 + Week21 PAD 实时 + Week22 运维加固 + Week23 新版 Web 前端）
 
-`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，103 个测试），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar、CSV 导出、PAD 实时闭环与 Week22 安全/运维加固：
+`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，104 个测试）+ `apps/opsdesk-web`（新版 Web 前端），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar、CSV 导出、PAD 实时闭环、Week22 安全/运维加固与 Week23 产品化前端：
 
 ```powershell
 # 一键演示（自动生成临时 JWT 密钥；显式 Seed__DemoUsers=true/OpenApi__Enabled=true 仅本地演示；
@@ -505,8 +543,12 @@ dotnet run --project src/OpsDesk.Api --launch-profile http
 # 容器本地演示（需 JWT_SIGNING_KEY）
 docker compose -f docker-compose.opsdesk.yml up -d --build
 
-# 核心测试（103 个）
+# 核心测试（104 个）
 dotnet test tests/OpsDesk.Tests -c Release
+
+# 新版前端构建（产物到 wwwroot/app，gitignore）与 E2E（30 checks）
+cd apps\opsdesk-web; npm ci; npm run build; cd ..\..
+powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1
 
 # PAD ↔ API 对账（需 Bearer 登录；脚本默认 admin / Admin#123，先启动 API）
 powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1
@@ -525,7 +567,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 - 端点：`GET /health`（匿名）、`GET /`（跳转 `/demo.html`）、`GET /demo.html`（匿名）、`GET /openapi/v1.json` 与 `GET /scalar/v1`（匿名）、`POST /api/auth/login`（匿名）、其余 `/api/*`（Bearer）：`GET /api/users`、`GET /api/tickets`、`GET /api/tickets/{id}`、`GET /api/tickets/{id}/history|approvals`、`POST /api/tickets`、`PUT /api/tickets/{id}`、`POST /api/tickets/{id}/assign|status|approvals|approvals/resubmit`、`GET /api/exports/tickets.csv`（仅 Admin）。
 - Week21（PAD 实时接入）：`run-local-demo.ps1` 新增 STEP 5 导出 `exports\opsdesk-tickets.csv`；`TicketDailyReport` 与 `HighPriorityOpenTickets_Live` 读实时导出（6/2/2/2/3/5 + 6 行；3 行 1,5,7 + 归档）；`verify-pad-live.ps1` 自动验收 PASS；旧 Excel 流保留为 v1。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 - Week22（运维加固）：`Seed__DemoUsers` 与 `OpenApi__Enabled` 显式开关（Production 默认关闭，Development 默认开启；本地 compose / 一键脚本显式开启并注明仅演示）；`POST /api/auth/login` 按 IP 5 次/分钟限流（超限 429 ProblemDetails `rate_limited`）；事务边界审计结论为所有写操作单次 `SaveChanges`（隐式事务），补失败原子性测试，不拆显式事务；`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、数据卷 `opsdesk-data`、`JWT_SIGNING_KEY` 必填）；`docs/opsdesk-ops.md`。详见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
-- 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；核心决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)；运维安全见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
+- Week23（新版 Web 前端）：新增 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，`base=/app/`，dev 代理 5174→18090，构建输出 `src/OpsDesk.Api/wwwroot/app` 已 gitignore）；hash 路由（`#/login`、`#/dashboard`、`#/tickets`、`#/tickets/:id`、`#/approvals`、`#/reports`）；登录/401 过期/退出；App Shell 响应式 + 390px；Dashboard KPI 与分布图/近期工单/待审批；工单筛选排序分页/移动卡片；详情审批/关闭/重开/重新发起 + 409 中文错误 + 确认弹窗 + 禁用原因；审批队列操作后自动刷新；导出 CSV/High+未闭环/PAD 步骤；`Program.cs` 精确路径 `/app` → `/app/`（`ApiTests` 新增 1 测试，OpsDesk **104/104**、全解决方案 **220/220**）；`Dockerfile.opsdesk` 加 `node:24-alpine` 前端构建阶段，CI 新增 `opsdesk-web` job 并在 `opsdesk-docker` 冒烟 `/app/`；`scripts/run-web-e2e.ps1` + Playwright 30 checks + 10 张截图；`docs/opsdesk-web.md`。详见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
+- 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；核心决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)；运维安全见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)；新版前端见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
 
 ## 部署
 

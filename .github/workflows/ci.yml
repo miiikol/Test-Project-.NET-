@@ -99,6 +99,37 @@ jobs:
         working-directory: .
         run: ./scripts/build-teams-package.ps1
 
+  opsdesk-web:
+    name: OpsDesk Web Build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/opsdesk-web
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/opsdesk-web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck + build
+        run: npm run build
+
+      - name: Upload web build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: opsdesk-web
+          path: src/OpsDesk.Api/wwwroot/app
+          if-no-files-found: error
+
   opsdesk-docker:
     name: OpsDesk Docker Build / Smoke
     runs-on: ubuntu-latest
@@ -140,6 +171,7 @@ jobs:
           test "$(docker inspect --format '{{.State.Health.Status}}' opsdesk-api)" = "healthy"
           curl -fsS http://localhost:18090/health
           curl -fsS http://localhost:18090/demo.html > /dev/null
+          curl -fsS http://localhost:18090/app/ | grep -q '<div id="root">'
 
       - name: Login + export + OpenAPI smoke
         run: |

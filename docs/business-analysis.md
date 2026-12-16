@@ -1,9 +1,9 @@
-# OpsDesk 业务分析（v1.2，Week22 更新）
+# OpsDesk 业务分析（v1.3，Week23 更新）
 
-- 日期：2026-12-16（Week19 初稿；Week20 导出字段映射；Week21 PAD 实时闭环；Week22 运维与安全加固）
-- 范围：设备维保工单闭环平台 OpsDesk（核心 API：`src/OpsDesk.Api`，Week20 起统一命名）
-- 状态：初稿 + Week20–22 补充；后续在 Week23 随作品文档/演示继续补齐
-- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[docs/opsdesk-ops.md](opsdesk-ops.md)
+- 日期：2026-12-16（Week19 初稿；Week20 导出字段映射；Week21 PAD 实时闭环；Week22 运维与安全加固；Week23 新版 Web 前端）
+- 范围：设备维保工单闭环平台 OpsDesk（核心 API：`src/OpsDesk.Api`，Week20 起统一命名；新版前端：`apps/opsdesk-web`，Week23 起托管在 `/app/`）
+- 状态：初稿 + Week20–23 补充；后续随作品文档/演示继续补齐
+- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[docs/opsdesk-ops.md](opsdesk-ops.md)、[docs/opsdesk-web.md](opsdesk-web.md)
 
 ## 1. 业务背景与目标
 
@@ -144,7 +144,8 @@
 | 身份与安全 | 真实登录、密码哈希、JWT 校验、401/403 ProblemDetails、登录限流、安全默认开关 | PBKDF2-HMACSHA256（10 万次迭代 + 随机盐 + 固定时间比较）；JWT HS256 校验 issuer/audience/签名/有效期；密钥仅 User Secrets/环境变量；`X-Demo-User` 已移除；Week22：`POST /api/auth/login` 按 IP 固定窗口 5 次/分钟（超限 429 `rate_limited`）；`Seed__DemoUsers` / `OpenApi__Enabled` 在 Production 默认关闭 |
 | 数据与迁移 | 空库可迁移建四表/索引/外键；迁移文件入库 | EF Core 迁移 `InitialCreate` + `AddUserPasswordHash`；启动 `Database.Migrate()`；`MigrationTests` 校验建库结果；Week22 起种子写入受 `Seed__DemoUsers` 控制（Production 默认不写入演示账号） |
 | 并发与一致性 | 不静默覆盖；编号不重复；写失败无部分落库 | `mnt_Version` 乐观并发；编号唯一索引 + 清理跟踪重试；Week22 事务边界审计确认所有写操作单次 `SaveChangesAsync`（EF 隐式事务），补失败原子性测试，不拆显式事务 |
-| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，显式本地演示开关，含 STEP 5 实时导出；默认导出后停 API）；`tests/OpsDesk.Tests` 103 个 + 全解决方案 219 个离线测试 |
+| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，显式本地演示开关，含 STEP 5 实时导出；默认导出后停 API）；`tests/OpsDesk.Tests` 104 个 + 全解决方案 220 个离线测试 |
+| 产品体验 | 商业产品形态的 Web 界面、状态完整、移动端可用 | Week23 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8 + Fluent UI 9）托管在 `/app/`（hash 路由，`/demo.html` 保底）：登录/角色范围/仪表盘/工单列表/详情/审批队列/导出报表；skeleton/空态/错态/toast/确认弹窗/禁用原因/键盘聚焦/390px；Playwright E2E 30 checks + 10 张截图 |
 | 错误可解释 | ProblemDetails + 409 子错误码 | `approval_pending`/`approval_rejected`/`approval_missing`/`concurrency_conflict`/`ticket_number_conflict`/`invalid_credentials`/`rate_limited`/`unauthorized`/`forbidden` |
 | 审计 | 关键动作留痕 | `mnt_TicketHistory` + `mnt_Approval` 全量记录 |
 | 本地优先/无租户 | 不依赖 M365 租户；不伪造云端结果 | M365/Graph/Teams 仅附录/Stretch；真实 Dataverse/Power Platform 待租户 |
@@ -156,7 +157,8 @@
 - 登录：`POST /api/auth/login` 使用 `EmployeeNo + 密码` 返回 `accessToken`/`tokenType=Bearer`/`expiresAt`/`user`；错误密码/未知用户 401 `invalid_credentials`；缺失参数 400 `validation`；Week22 起同一 IP 每分钟第 6 次登录返回 429 ProblemDetails `rate_limited`（正常登录在前 5 次内不受影响）。
 - 受保护资源：`/api/users`、`/api/tickets*` 不带/带错误/过期 token 返回 401 ProblemDetails + `WWW-Authenticate: Bearer`；仅带 `X-Demo-User` 返回 401；`/health`、`/demo.html` 匿名 200。
 - 安全默认开关（Week22）：Development 默认写入演示种子并开放 OpenAPI/Scalar；Production 默认不写入演示账号（admin 登录 401）且 `/openapi/v1.json`、`/scalar/v1` 返回 404，仅显式 `Seed__DemoUsers=true` / `OpenApi__Enabled=true` 时开启（本地 compose / `run-local-demo.ps1` 显式开启，仅演示用）。
-- 角色与规则：admin 8 / employee 4 / engineer 2 可见范围；原有 73 个行为断言全部保留并通过；Week19–22 补认证/导出/开关/限流/原子性测试后 OpsDesk 测试 **103/103**，全解决方案 **219/219**（数字以仓库当前状态为准）。
+- 角色与规则：admin 8 / employee 4 / engineer 2 可见范围；原有 73 个行为断言全部保留并通过；Week19–23 补认证/导出/开关/限流/原子性/前端静态路由测试后 OpsDesk 测试 **104/104**，全解决方案 **220/220**（数字以仓库当前状态为准）。
+- 新版 Web 前端（Week23）：`apps/opsdesk-web` 构建产物由 API 同源托管在 `/app/`（`/app` → `/app/` 重定向）；登录 JWT（`sessionStorage` + Bearer、401 过期回登录、退出清会话）；App Shell 显示当前用户与角色、按角色显示导航；Dashboard KPI（High 未闭环 3 / 待审批 3 / 可见 8 / 已关闭 3）、状态/优先级分布条形图、近期工单、待审批队列；工单列表状态/优先级/部门/关键字筛选、排序、分页、空态/错态、390px 卡片；详情基础信息/审批记录/历史时间线/版本/负责人，Admin 审批/驳回/关闭/重开/重新发起，409 子错误码中文可读，按钮禁用展示原因；审批队列带意见通过/驳回后自动刷新；导出与报表 Admin 导出 CSV、High+未闭环 `#1/#5/#7`、PAD 步骤；`scripts/run-web-e2e.ps1` Playwright 30 checks PASS，10 张截图。详见 [opsdesk-web.md](opsdesk-web.md)。
 - 工作台（Week20 产品化）：`/demo.html` 登录框 → token 存 `sessionStorage` → 所有 API 请求带 `Authorization: Bearer`；顶部仪表概览（High+未闭环 3 / 需审批未闭环 3 / 可见工单 8 或 4 / 角色范围）；admin 可见 High+未闭环 `#1/#5/#7`，关闭 Pending 显示 `409 approval_pending`，审批后可关闭；employee 登录仅见自己 4 条、操作按钮禁用且说明原因；Admin 顶部可点击「导出 CSV」（`GET /api/exports/tickets.csv`）；401 过期自动清会话回登录页并提示；退出登录清空 sessionStorage。
 - 导出接口（Week20）：`GET /api/exports/tickets.csv` 仅 Admin 200（`text/csv; charset=utf-8`，表头固定 10 列，UTF-8 BOM，`Content-Disposition` 文件名 `opsdesk-tickets-<yyyyMMdd>.csv`）；无 token 401；Employee/Engineer 403；支持 `status`/`priority`/`department` 过滤；种子全量 8 行、High+Open 为 `1,5,7`。
 - OpenAPI/Scalar（Week20/22）：Development 默认或 `OpenApi__Enabled=true` 时 `GET /openapi/v1.json`（匿名 200，含 `OpsDesk API` 与 `Bearer` securityScheme/securityRequirement）与 `GET /scalar/v1`（匿名 200 HTML）可用；Production 默认 404；`/health` 匿名；`/api/*` 仍要求 Bearer。
@@ -171,7 +173,8 @@
 | 目录名与品牌 OpsDesk 不一致 | Week20 已统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库 `opsdesk.db` | 已完成（Week20） |
 | 显式事务/回滚测试 | Week22 审计：所有写操作单次 `SaveChangesAsync`（EF 隐式事务，原子）；补 `FailedWrite_ClosePendingHigh_IsAtomic...` 测试；不拆显式事务 | 若未来出现跨多次 SaveChanges 的流程再显式包事务并补回滚测试 |
 | 登录限流/失败锁定/刷新令牌 | Week22 已补按 IP 登录限流（5 次/分钟，429 `rate_limited`，内存单实例）；仍无失败锁定/刷新令牌/服务端吊销 | 多实例/公网部署需分布式限流 + 可信代理头；刷新令牌按需评估 |
-| 工作台登录态在 `sessionStorage` | 本地演示可接受；页面已说明 | 生产需考虑 HttpOnly Cookie/CSRF/XSS |
+| 工作台登录态在 `sessionStorage` | 本地演示可接受；页面与前端文档已说明 | 生产需考虑 HttpOnly Cookie/CSRF/XSS |
+| 新版前端产物与 E2E 边界 | 构建产物 `wwwroot/app` gitignore，运行 API 前需构建（`run-web-e2e.ps1` 自动构建；旧 `/demo.html` 保底）；JS 单包约 605 kB 未拆包；Playwright 依赖本机 Edge，未进 CI | 需要时按路由动态 import 拆包；浏览器 E2E 可选接入具备浏览器的 CI runner；token 仍为 `sessionStorage`，生产评估 Cookie/SSO |
 | 部门/权限为文本近似 | `mnt_Department` + 服务层范围 | 云端可映射 Business Unit/安全角色 |
 | 附件/归档/通知 | 原型未包含附件；通知/归档待租户或本地化 | Week20 已提供 CSV 导出用于外部归档；附件/通知仍待租户或 Week22+ 评估；M365 作为 Stretch |
 | 旧库 `PasswordHash` 为空无法登录 | 迁移新增列默认空 | 本地删旧库重建或重跑种子；文档说明 |
@@ -183,11 +186,19 @@
 | OpenAPI/Scalar 生产默认关闭 | Week22 `OpenApi__Enabled` 开关已落地（Production 默认 404，显式 true 才映射）；仍为本地/演示用途、无鉴权/OAuth 登录流 | 生产不开启；如需开放需加鉴权与网络边界 |
 | PL-900 自测与演示视频 | 后置 | 最终阶段视岗位需要处理 |
 
-## 10. 下一迭代建议（Week23）
+## 10. 后续迭代建议（Week23+）
 
-1. 作品化：作品文档/架构图与 5–8 分钟演示视频（一页纸、演示脚本、面试叙事）。
-2. 可选扩展：导出脚本参数化（status/priority/department）、审批等待时长等列、生产账号 Bootstrap 评估。
-3. 复盘/面试：用 OpsDesk 核心闭环（登录→工作台→导出→PAD→对账→容器与安全边界）串讲技术亮点与取舍；PL-900 自测按岗位需要处理。
+1. 作品化：作品文档/架构图、5–8 分钟演示视频与面试叙事（WEEK23_GUIDE 中的作品包装项，随 Week23 前端完成后继续）。
+2. 前端可选优化：按路由代码分割降低首包（当前 JS 约 605 kB / gzip 168 kB）、按需补充浏览器 E2E 到 CI、评估 Cookie/SSO 方案。
+3. 可选扩展：导出脚本参数化（status/priority/department）、审批等待时长等列、生产账号 Bootstrap 评估。
+
+### Week23 变更记录（2026-12-16）
+
+- 新版 Web 前端：新增 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，不引入 Ant Design/MUI；图表用纯 CSS/SVG 条形图）；`base=/app/`，开发时 Vite 5174 代理 `/api`、`/health` 到 `http://127.0.0.1:18090`；`npm run build` 输出到 `src/OpsDesk.Api/wwwroot/app` 并由 API 同源托管在 `/app/`，`/demo.html` 保留为保底。
+- 页面与产品状态：登录、App Shell（左侧导航/顶部当前用户与角色/退出/响应式）、Dashboard（KPI 4 卡、状态与优先级分布、近期工单、待审批队列）、工单列表（筛选/排序/分页/移动卡片/空态错态/skeleton）、工单详情（基础信息、审批记录、历史时间线、版本、负责人、Admin 审批/驳回/关闭/重开/重新发起、409 中文可读、确认弹窗、禁用原因）、审批队列（Admin，带意见通过/驳回后自动刷新）、导出与报表（Admin CSV 导出、High+未闭环、PAD 演示步骤）；390px 移动端可用、键盘聚焦、toast。
+- 后端/构建集成：`Program.cs` 精确路径 `/app` → `/app/`（新增 `ApiTests` 1 个，OpsDesk **104/104**、全解决方案 **220/220**）；`Dockerfile.opsdesk` 新增 `node:24-alpine` 前端构建阶段；`.gitignore` 忽略 `src/OpsDesk.Api/wwwroot/app/`，`.dockerignore` 排除 `node_modules`/`tsbuildinfo`/`wwwroot/app`；CI 新增 `opsdesk-web` job（`npm ci` + `npm run build` + artifact）并在 `opsdesk-docker` 冒烟 `/app/`。
+- E2E 与证据：`scripts/run-web-e2e.ps1`（一键构建前端/API、临时种子库、Production + 显式演示开关、Playwright + 本机 Edge）`WEB_E2E: PASS (30 checks)`；10 张截图 `docs/images/opsdesk-web-*.png`；`run-local-demo.ps1` 与 `verify-pad-live.ps1` 仍 PASS；新增 [docs/opsdesk-web.md](opsdesk-web.md)。
+- 明确不做：深色模式、国际化/多语言、拖拽看板、复杂动画、假数据图表、通知中心、移动 App、SSO/Entra、在线聊天或 Copilot。
 
 ### Week22 变更记录（2026-12-16）
 

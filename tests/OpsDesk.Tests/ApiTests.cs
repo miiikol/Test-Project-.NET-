@@ -568,4 +568,16 @@ public sealed class ApiTests
         Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
         Assert.Equal("/demo.html", response.Headers.Location?.ToString());
     }
+
+    [Fact]
+    public async Task AppRoute_RedirectsToTrailingSlashForStaticShell()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        var response = await client.GetAsync("/app");
+
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        Assert.Equal("/app/", response.Headers.Location?.ToString());
+    }
 }

@@ -1,4 +1,4 @@
-# OpsDesk 本地核心 v2.6（.NET 10 + EF Core SQLite）
+# OpsDesk 本地核心 v2.7（.NET 10 + EF Core SQLite + React Web 前端）
 
 > 边界：无 M365/Entra 租户，不创建云端 Dataverse 环境；OpsDesk 核心由本地 Dataverse 原型升级而来
 > （Week20 统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`），把
@@ -9,6 +9,7 @@
 > v2.4（Week19 / OpsDesk）补充了**真实 JWT/PBKDF2 登录（EmployeeNo 作登录名）、移除 `X-Demo-User`、工作台登录框（sessionStorage + Bearer）**；
 > v2.5（Week20 / OpsDesk 产品化）补充了**项目/品牌统一改名 `OpsDesk.Api` + `OpsDesk.Tests`、工作台仪表概览/角色说明/导出按钮、OpenAPI/Scalar（Bearer 安全方案）与 CSV 导出接口 `GET /api/exports/tickets.csv`**；
 > v2.6（Week21/Week22 / 运维与安全加固）补充了 **PAD 实时导出脚本与校验（Week21，见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)）、`Seed:DemoUsers` 与 `OpenApi:Enabled` 安全开关（Production 默认关闭）、登录按 IP 限流（5 次/分钟，429 `rate_limited`）、事务边界审计结论（单次 SaveChanges 隐式事务）与 OpsDesk 容器化（`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`，见 [opsdesk-ops.md](opsdesk-ops.md)）**。
+> v2.7（Week23 / 新版 Web 前端）补充了 **`apps/opsdesk-web`（React 19 + TypeScript + Vite 8 + Fluent UI 9）构建产物由 API 同源托管在 `/app/`（hash 路由、`/app` → `/app/` 精确重定向、保留 `/demo.html` 保底），见 [opsdesk-web.md](opsdesk-web.md)**。
 > **不是生产实现，也不是云端 Dataverse 替代品。**
 
 ## 1. 设计摘要
@@ -18,10 +19,11 @@
 - 建库方式（v2.2）：**EF Core 迁移**——启动时 `Database.Migrate()` + 幂等种子，不再使用 `EnsureCreated`；迁移文件在 `src/OpsDesk.Api/Data/Migrations/` 入库（`InitialCreate` + `AddUserPasswordHash` + ModelSnapshot）。
 - 四张表：`mnt_User`、`mnt_Ticket`、`mnt_TicketHistory`、`mnt_Approval`，表名与列名统一 `mnt_` 前缀。
 - 实体：`MntUser` / `MntTicket` / `MntTicketHistory` / `MntApproval`，主键 `Guid`，枚举按字符串存储（英文内部值）；`MntUser` 新增 `mnt_PasswordHash`（PBKDF2 哈希，不返回给前端 DTO）。
-- 认证（v2.4）：`POST /api/auth/login`（`username` 即 `EmployeeNo` + 密码）返回 Bearer JWT；所有 `/api/*`（除登录）要求 `Authorization: Bearer <token>`；从 JWT claims 取 `MntUser.Id` 作为服务层 `actorId`；**`X-Demo-User` 演示头已移除**。`/health`、`/demo.html`、`/` 匿名。
+- 认证（v2.4）：`POST /api/auth/login`（`username` 即 `EmployeeNo` + 密码）返回 Bearer JWT；所有 `/api/*`（除登录）要求 `Authorization: Bearer <token>`；从 JWT claims 取 `MntUser.Id` 作为服务层 `actorId`；**`X-Demo-User` 演示头已移除**。`/health`、`/demo.html`、`/app/`（静态壳）与 `/` 匿名。
 - 规则：BR-01 / BR-02 / BR-03 + 字段级权限 + 审批生命周期（Pending / Approved / Rejected / Cancelled）+ BR-04（仅 Admin 可重开；重开 High 必须重新审批）。
 - 并发（v2.2）：`mnt_Ticket.mnt_Version` 乐观并发版本号（每次写操作 +1，EF 以原始版本作为 UPDATE 条件）；`TicketNumber = Max+1` 撞唯一索引或 SQLite 写锁时清理跟踪并重试。
 - 工作台（v2.3/v2.4/v2.5）：`src/OpsDesk.Api/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`；v2.5 增加仪表概览、角色说明与 Admin「导出 CSV」按钮。
+- 新版 Web 前端（v2.7，Week23）：`apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，`base=/app/`）；开发时 Vite 5174 将 `/api`、`/health` 代理到 `http://127.0.0.1:18090`；`npm run build` 输出到 `src/OpsDesk.Api/wwwroot/app`（gitignore），API 同源托管 `/app/`；hash 路由 `#/login`、`#/dashboard`、`#/tickets`、`#/tickets/:id`、`#/approvals`、`#/reports`；`/app` 精确路径 302 到 `/app/`（避免 `MapGet("/app")` 同时匹配 `/app/` 的重定向循环）；`/demo.html` 保留保底。详见 [opsdesk-web.md](opsdesk-web.md)。
 - OpenAPI / Scalar（v2.5，v2.6 加开关）：`AddOpenApi` + `MapOpenApi`（`/openapi/v1.json`）与 `MapScalarApiReference`（`/scalar/v1`），文档声明 `Bearer`（HTTP bearer / JWT）安全方案；**v2.6 起由 `OpenApi:Enabled`（env `OpenApi__Enabled`）控制，Development 默认开启、Production 默认关闭**，仅显式 `true` 时映射；`/api/*` 仍要求 Bearer。
 - 安全开关与限流（v2.6）：`Seed:DemoUsers`（env `Seed__DemoUsers`）控制是否写入演示账号/8 条种子（Development 默认 true，Production 默认 false）；`POST /api/auth/login` 按 IP 固定窗口限流（5 次/分钟，超限 429 ProblemDetails `code=rate_limited` + `Retry-After`）；`scripts/run-local-demo.ps1` 显式开启两项开关（仅本地演示）；详见 [opsdesk-ops.md](opsdesk-ops.md)。
 - CSV 导出（v2.5）：`GET /api/exports/tickets.csv`（仅 Admin；`status`/`priority`/`department` 过滤；固定 10 列表头 + UTF-8 BOM + `Content-Disposition` 附件名），字段 ↔ KPI/PAD 映射见 [business-analysis.md](business-analysis.md) §6.1。
@@ -330,13 +332,13 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"priority":"Medium"}'
 ```
 
-## 12. 测试与规则映射（103 个测试）
+## 12. 测试与规则映射（104 个测试）
 
 | 测试文件 | 数量 | 覆盖 |
 | --- | --- | --- |
 | `ModelTests` | 2 | 四张表名、两个 User→Ticket 外键与 Restrict/SetNull 删除行为、Ticket/Approval 的 Restrict；种子 3 用户（含 PBKDF2 哈希）+ 8 工单 + 3 待审批 + 部门（含工单归属部门）+ InProgress/Closed 约束 |
 | `TicketServiceTests` | 41 | BR-01/02/03；v2.1 部门范围（跨部门/本部门 Closed 的详情/历史/审批/写操作 403、Employee 代建 403、报修人部门变更不导致工单范围漂移）、字段级权限（Title/Device 可改、Priority 403、Closed Title 409）、审批↔关闭联动（Pending/Rejected 409、Approved 可关闭）、Rejected 重发审批（仅 Admin，重复/无需审批 409）、High 降级取消审批（Cancelled + 历史 + 普通关闭、Engineer 降级 403）、审批通过与驳回/重复审批、简化 BR-04 重开、范围查询；v2.3 新增 `GetUsers` 范围（Employee 自己 / Engineer 本部门 / Admin 全部）。（**41 个原业务断言不变**） |
-| `ApiTests` | 19 | `/health` 匿名、缺少 Bearer 401、三种身份登录后列表范围（8/4/2）、字段权限 API、High 创建→关闭 409→审批→关闭、Rejected→重发→审批→关闭 E2E、降级取消审批→关闭 E2E、跨部门详情/历史/审批/写操作 403、创建→分配→InProgress→关闭全流程、规则错误码 400/403/409；v2.2：重开 High 需重新审批 E2E、重开 Medium 直接关闭、同版本并发一个 200 一个 409 无静默覆盖、并发创建编号唯一、关闭 409 细分错误码；v2.3：`/api/users` 范围收窄、`/demo.html` 静态页内容、`/` 重定向（Week19 仅把认证 helper 从 `X-Demo-User` 适配为真实登录 Bearer，业务断言保留） |
+| `ApiTests` | 20 | `/health` 匿名、缺少 Bearer 401、三种身份登录后列表范围（8/4/2）、字段权限 API、High 创建→关闭 409→审批→关闭、Rejected→重发→审批→关闭 E2E、降级取消审批→关闭 E2E、跨部门详情/历史/审批/写操作 403、创建→分配→InProgress→关闭全流程、规则错误码 400/403/409；v2.2：重开 High 需重新审批 E2E、重开 Medium 直接关闭、同版本并发一个 200 一个 409 无静默覆盖、并发创建编号唯一、关闭 409 细分错误码；v2.3：`/api/users` 范围收窄、`/demo.html` 静态页内容、`/` 重定向（Week19 仅把认证 helper 从 `X-Demo-User` 适配为真实登录 Bearer，业务断言保留）；v2.7（Week23）：`GET /app` 302 重定向到 `/app/` |
 | `AuthTests` | 14 | Week19：admin/employee/engineer 登录与 JWT claims（sub/Name/Role/department/issuer/audience）、错误密码/未知用户 401 `invalid_credentials`、缺失参数 400、无 token 401 + `WWW-Authenticate`、仅 `X-Demo-User` 401、篡改/过期 token 401、Token 身份优于演示头（Employee 仅 4 条）、Employee 审批 403、Engineer 关闭 403、工作台登录契约（登录框/sessionStorage/Authorization/Bearer/`approval_pending`/无 `X-Demo-User`）、PBKDF2 哈希与校验；Week20：工作台产品化契约（`overview` 仪表、`stat-*`、`btn-export`、导出接口引用、过期提示、无外部脚本） |
 | `ExportTests` | 8 | Week20 新增：导出无 token 401 + `WWW-Authenticate`；Employee/Engineer 403 `forbidden`；Admin 200（`text/csv; charset=utf-8`、`Content-Disposition` 附件名、UTF-8 BOM、10 列表头、8 行按 ticketId 排序、Closed 工单 `closedAt`/`closedBy`、未关闭为空）；`status`/`priority`/`department` 过滤；High+Open 与 PAD 期望 `1,5,7` 一致；含逗号/引号标题的 CSV 转义保持 10 列；`/openapi/v1.json` 匿名 200 且含 `Bearer`/JWT/登录与导出路径；`/scalar/v1` 匿名 200 HTML |
 | `MigrationTests` | 1 | 空库 `MigrateAsync` 建四表、唯一索引（`IX_mnt_User_mnt_EmployeeNo` / `IX_mnt_Ticket_mnt_TicketNumber`）、`mnt_Version` 列、`mnt_PasswordHash` 列、外键删除行为（RESTRICT / SET NULL），且迁移后可写入种子（3 用户/8 工单/3 审批，用户哈希以 `PBKDF2$` 开头） |
@@ -345,6 +347,15 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
 | `OpsHardeningTests` | 8 | Week22 新增：Production 默认不写演示账号（admin 登录 401 `invalid_credentials`）；`Seed:DemoUsers=true` 时写入并可登录见 8 条；Development 默认种子；Production 默认 `/openapi/v1.json` 与 `/scalar/v1` 均 404 且 `/health` 仍 200；`OpenApi:Enabled=true` 时文档 200 含 `OpsDesk API`/`securitySchemes`、Scalar 200；Development 下 `OpenApi:Enabled=false` 关闭；登录限流 5 次/分钟后第 6 次 429 ProblemDetails `rate_limited` + `Retry-After`；关闭 Pending High 失败后 Version/Status/ClosedAt/History/Approval 均未变（单次 SaveChanges 原子性） |
 
 ## 13. 本机冒烟记录
+
+### Week23（2026-12-16，v2.7 / 新版 Web 前端）
+
+- 测试：`tests/OpsDesk.Tests` **104/104**（新增 `ApiTests.AppRoute_RedirectsToTrailingSlashForStaticShell`）；全解决方案 **220/220**（Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 + OpsDesk 104）。
+- 前端构建（`apps/opsdesk-web`）：`npm run build` 通过；产物 `wwwroot/app/index.html` 0.51 kB、CSS 22.01 kB、JS 604.75 kB（>500 kB 未拆包提示）。
+- 浏览器 E2E（`scripts/run-web-e2e.ps1 -ScreenshotDir docs\images`，Playwright + 本机 Edge）：退出码 0，`WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`；覆盖登录 → Dashboard（High 3 / 待审批 3 / 可见 8 / 已关闭 3）→ 筛选/空态 → 关闭被 409 `approval_pending` 拦截 → 审批通过 → 关闭 → 重开 High 新建 Pending → 报表 High+未闭环 #1/#5/#7 与 CSV 导出（BOM、10 列、8 行、文件名）→ 审批队列通过 #5 自动刷新为 2 → 390px 移动端 → employee 角色只读与导出禁用 → 无页面/控制台异常。
+- 证据截图 10 张（`docs/images/opsdesk-web-*.png`）全部有内容并逐张核验。
+- `run-local-demo.ps1`（`RECONCILE: PASS`、`EXPORT: PASS`）与 `verify-pad-live.ps1`（`PAD_LIVE: PASS`）保持通过；PAD 脚本与旧 `/demo.html` 不受影响。
+- 容器：本机无 Docker；`Dockerfile.opsdesk` 新增 `node:24-alpine` 前端构建阶段，由 CI `opsdesk-web`（前端构建 + artifact）与 `opsdesk-docker`（`/app/` 含 `<div id="root">` 冒烟）验证。详见 [opsdesk-web.md](opsdesk-web.md)。
 
 ### Week22（2026-12-16，v2.6 / 运维与安全加固）
 
