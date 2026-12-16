@@ -2,6 +2,7 @@ namespace DataversePrototype.Data;
 
 /// <summary>
 /// 原型种子：employee / engineer / admin 三个演示账号 + 8 条与 samples/powerplatform/tickets.csv 对齐的工单。
+/// v2.1：employee 属于 Production，engineer/admin 属于 Facility，用于演示部门（BU）记录范围。
 /// </summary>
 public static class PrototypeSeeder
 {
@@ -34,7 +35,7 @@ public static class PrototypeSeeder
             Name = "张伟",
             Email = "employee@contoso.local",
             Role = UserRole.Employee,
-            Department = "Facility"
+            Department = "Production"
         };
         db.Users.AddRange(admin, engineer, employee);
 
@@ -59,6 +60,7 @@ public static class PrototypeSeeder
                 TicketNumber = number,
                 Title = title,
                 Device = device,
+                Department = requester.Department,
                 Status = status,
                 Priority = priority,
                 RequesterId = requester.Id,

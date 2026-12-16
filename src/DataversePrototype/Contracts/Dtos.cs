@@ -38,6 +38,7 @@ public sealed record TicketDto(
     int TicketNumber,
     string Title,
     string Device,
+    string Department,
     TicketStatus Status,
     TicketPriority Priority,
     UserDto Requester,

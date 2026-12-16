@@ -163,6 +163,15 @@ teams login --help    # --device-code
 | 67 | 原型测试（≥10，覆盖规则/历史/审批） | ✅ | `tests/DataversePrototype.Tests` 31/31；含模型关系测试与 WebApplicationFactory API 测试 |
 | 68 | 原型文档 + README + CI | ✅ | [dataverse-prototype.md](dataverse-prototype.md)；CI 增加 Dataverse prototype tests |
 | 69 | 追踪表 Week14 | ✅ | Desktop 工作区 `学习进度追踪表.xlsx` Week14 状态/学时/日期/备注 |
+| 70 | v2.1 部门/BU 记录范围（列表/详情/历史/审批/写操作一致） | ✅ | `mnt_Ticket.mnt_Department`（创建时取报修人部门）；Employee 只看自己；Engineer 只看本部门 Open/InProgress；Admin 全部；种子范围 8/4/2 |
+| 71 | v2.1 字段级权限（Employee 仅改自己未关闭工单 Title/Device） | ✅ | 改 Priority → 403；已关闭改 Title/Device → 409 BR-01 |
+| 72 | v2.1 审批↔关闭联动 + Rejected 重发审批 | ✅ | Pending/Rejected 关闭 → 409；Approved 才能关闭；`POST /api/tickets/{id}/approvals/resubmit`（仅 Admin） |
+| 73 | v2.1 High 降级取消审批 | ✅ | Admin 降 High→Medium/Low：清 `ApprovalRequired`、Pending→`Cancelled`、写历史，之后可按普通工单关闭 |
+| 74 | 原型测试扩充（≥42） | ✅ | `tests/DataversePrototype.Tests` 51/51（Model 2 + Service 38 + API 11） |
+| 75 | PAD ↔ API 对账脚本 | ✅ 本机实测 | `scripts/verify-pad-high-open.ps1`：CSV 1,5,7 与 API High+未闭环 1,5,7 一致，PASS |
+| 76 | v2.1 文档 + PR + 追踪表 Week15 | ✅ | [dataverse-prototype.md](dataverse-prototype.md)、[powerplatform-data-model.md](powerplatform-data-model.md) §1.9、README、CI 绿；xlsx Week15 |
+
+> 说明：Week15 计划把 Prototype 深化为规则 v2.1；PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
 
 ## 6. 安全注意
 

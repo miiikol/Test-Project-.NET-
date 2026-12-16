@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore;
 namespace DataversePrototype.Services;
 
 /// <summary>
-/// 工单领域服务：BR-01 / BR-02 / BR-03、历史记录、审批与角色范围查询。
-/// 规则违背抛 <see cref="TicketRuleException"/>，由 API 层统一转成 ProblemDetails（400/403/404/409）。
+/// 工单领域服务：BR-01 / BR-02 / BR-03（v2.1 含字段级权限、部门范围、审批↔关闭联动、High 降级取消审批）、
+/// 历史记录、审批与角色范围查询。规则违背抛 <see cref="TicketRuleException"/>，由 API 层统一转成 ProblemDetails（400/403/404/409）。
 /// </summary>
 public sealed class TicketService(DataverseDbContext db)
 {
@@ -88,6 +88,12 @@ public sealed class TicketService(DataverseDbContext db)
             throw Validation("设备不能超过 50 个字符");
         }
 
+        // v2.1 范围一致：Employee 只能为自己创建工单。
+        if (actor.Role == UserRole.Employee && request.RequesterId is Guid requestedRequesterId && requestedRequesterId != actor.Id)
+        {
+            throw Forbidden("Employee 只能为自己创建工单");
+        }
+
         var requester = request.RequesterId is Guid requesterId
             ? await RequireUserAsync(requesterId, ct)
             : actor;
@@ -99,6 +105,7 @@ public sealed class TicketService(DataverseDbContext db)
             TicketNumber = nextNumber,
             Title = title,
             Device = device,
+            Department = requester.Department,
             Status = TicketStatus.Open,
             Priority = request.Priority,
             RequesterId = requester.Id,
@@ -140,12 +147,19 @@ public sealed class TicketService(DataverseDbContext db)
         CancellationToken ct = default)
     {
         var actor = await RequireUserAsync(actorId, ct);
-        var ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == ticketId, ct)
+        var ticket = await db.Tickets
+            .Include(t => t.Requester)
+            .FirstOrDefaultAsync(t => t.Id == ticketId, ct)
             ?? throw NotFound($"工单 {ticketId} 不存在");
 
         if (actor.Role == UserRole.Employee && ticket.RequesterId != actor.Id)
         {
             throw Forbidden("Employee 只能修改自己创建的工单");
+        }
+
+        if (actor.Role == UserRole.Engineer && !CanView(actor, ticket))
+        {
+            throw Forbidden("Engineer 只能操作本部门的未闭环工单");
         }
 
         var newTitle = request.Title?.Trim() ?? ticket.Title;
@@ -172,6 +186,12 @@ public sealed class TicketService(DataverseDbContext db)
             throw Validation("设备不能超过 50 个字符");
         }
 
+        // 字段级权限 v2.1：Employee 只能改自己未关闭工单的 Title / Device，改 Priority → 403。
+        if (actor.Role == UserRole.Employee && newPriority != ticket.Priority)
+        {
+            throw Forbidden("Employee 只能修改未关闭工单的标题和设备，不能修改优先级");
+        }
+
         if (newTitle == ticket.Title && newDevice == ticket.Device && newPriority == ticket.Priority)
         {
             return await LoadDetailAsync(ticket.Id, ct);
@@ -183,6 +203,14 @@ public sealed class TicketService(DataverseDbContext db)
             throw Conflict("BR-01：已关闭工单不允许修改标题、设备或优先级");
         }
 
+        var previousPriority = ticket.Priority;
+        var downgradedFromHigh = previousPriority == TicketPriority.High && newPriority != TicketPriority.High;
+        if (downgradedFromHigh && actor.Role != UserRole.Admin)
+        {
+            throw Forbidden("只有 Admin 可以把 High 工单降级并取消审批");
+        }
+
+        var now = DateTime.UtcNow;
         var changes = new List<string>();
         if (newTitle != ticket.Title)
         {
@@ -202,10 +230,24 @@ public sealed class TicketService(DataverseDbContext db)
             ticket.Priority = newPriority;
         }
 
-        var now = DateTime.UtcNow;
-        // BR-03：Open 状态下把优先级升为 High 同样触发审批。
-        if (ticket.Status == TicketStatus.Open && ticket.Priority == TicketPriority.High)
+        if (downgradedFromHigh)
         {
+            // v2.1：High 降级为 Medium/Low → 清空 ApprovalRequired、取消 Pending 审批、写历史。
+            ticket.ApprovalRequired = false;
+            var pendingApprovals = await db.Approvals
+                .Where(a => a.TicketId == ticket.Id && a.Decision == ApprovalDecision.Pending)
+                .ToListAsync(ct);
+            foreach (var pending in pendingApprovals)
+            {
+                pending.Decision = ApprovalDecision.Cancelled;
+                pending.DecidedAt = now;
+            }
+
+            changes.Add($"取消审批（Pending→Cancelled，共 {pendingApprovals.Count} 条）");
+        }
+        else if (ticket.Status == TicketStatus.Open && ticket.Priority == TicketPriority.High)
+        {
+            // BR-03：Open 状态下把优先级升为 High 同样触发审批。
             await EnsureApprovalAsync(ticket, now, ct);
         }
 
@@ -217,6 +259,18 @@ public sealed class TicketService(DataverseDbContext db)
             ChangedAt = now,
             Note = $"更新工单：{string.Join("；", changes)}"
         });
+        if (downgradedFromHigh)
+        {
+            db.Histories.Add(new MntTicketHistory
+            {
+                TicketId = ticket.Id,
+                Action = HistoryAction.Commented,
+                ChangedById = actor.Id,
+                ChangedAt = now.AddMilliseconds(1),
+                Note = $"v2.1：High 降级为 {ticket.Priority}，已清空 ApprovalRequired 并取消待审批"
+            });
+        }
+
         await db.SaveChangesAsync(ct);
         return await LoadDetailAsync(ticket.Id, ct);
     }
@@ -233,8 +287,15 @@ public sealed class TicketService(DataverseDbContext db)
             throw Forbidden("只有 Engineer / Admin 可以分配工单");
         }
 
-        var ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == ticketId, ct)
+        var ticket = await db.Tickets
+            .Include(t => t.Requester)
+            .FirstOrDefaultAsync(t => t.Id == ticketId, ct)
             ?? throw NotFound($"工单 {ticketId} 不存在");
+        if (actor.Role == UserRole.Engineer && !CanView(actor, ticket))
+        {
+            throw Forbidden("Engineer 只能操作本部门的未闭环工单");
+        }
+
         if (ticket.Status == TicketStatus.Closed)
         {
             throw Conflict("BR-01：工单已关闭，不允许修改负责人");
@@ -272,8 +333,15 @@ public sealed class TicketService(DataverseDbContext db)
         CancellationToken ct = default)
     {
         var actor = await RequireUserAsync(actorId, ct);
-        var ticket = await db.Tickets.FirstOrDefaultAsync(t => t.Id == ticketId, ct)
+        var ticket = await db.Tickets
+            .Include(t => t.Requester)
+            .FirstOrDefaultAsync(t => t.Id == ticketId, ct)
             ?? throw NotFound($"工单 {ticketId} 不存在");
+        if (actor.Role == UserRole.Engineer && !CanView(actor, ticket))
+        {
+            throw Forbidden("Engineer 只能操作本部门的未闭环工单");
+        }
+
         if (request.Status == ticket.Status)
         {
             throw Conflict($"工单已处于 {ticket.Status} 状态");
@@ -303,6 +371,19 @@ public sealed class TicketService(DataverseDbContext db)
             if (actor.Role != UserRole.Admin)
             {
                 throw Forbidden("只有 Admin 可以关闭工单");
+            }
+
+            // v2.1 审批↔关闭联动：Pending / Rejected 的 High 工单不能关闭，必须 Approved。
+            if (ticket.ApprovalRequired)
+            {
+                var latestApproval = await db.Approvals.AsNoTracking()
+                    .Where(a => a.TicketId == ticket.Id)
+                    .OrderByDescending(a => a.CreatedAt)
+                    .FirstOrDefaultAsync(ct);
+                if (latestApproval is null || latestApproval.Decision != ApprovalDecision.Approved)
+                {
+                    throw Conflict("审批未通过（Pending / Rejected）的 High 工单不能关闭，需先审批通过");
+                }
             }
 
             if (request.ClosedAt == default(DateTime))
@@ -358,7 +439,7 @@ public sealed class TicketService(DataverseDbContext db)
             throw Forbidden("只有 Admin 可以审批");
         }
 
-        if (request.Decision == ApprovalDecision.Pending)
+        if (request.Decision is not (ApprovalDecision.Approved or ApprovalDecision.Rejected))
         {
             throw Validation("审批决定必须是 Approved 或 Rejected");
         }
@@ -406,6 +487,55 @@ public sealed class TicketService(DataverseDbContext db)
         return await LoadDetailAsync(ticket.Id, ct);
     }
 
+    /// <summary>v2.1：Admin 可对最新审批为 Rejected 的 High 工单重新发起审批，生成新的 Pending 记录。</summary>
+    public async Task<TicketDetailDto> ResubmitApprovalAsync(Guid actorId, Guid ticketId, CancellationToken ct = default)
+    {
+        var actor = await RequireUserAsync(actorId, ct);
+        if (actor.Role != UserRole.Admin)
+        {
+            throw Forbidden("只有 Admin 可以重新发起审批");
+        }
+
+        var ticket = await db.Tickets.Include(t => t.Approvals).FirstOrDefaultAsync(t => t.Id == ticketId, ct)
+            ?? throw NotFound($"工单 {ticketId} 不存在");
+        if (ticket.Status == TicketStatus.Closed)
+        {
+            throw Conflict("工单已关闭，不能重新发起审批");
+        }
+
+        if (!ticket.ApprovalRequired)
+        {
+            throw Conflict("当前工单不需要审批");
+        }
+
+        var latest = ticket.Approvals.OrderByDescending(a => a.CreatedAt).FirstOrDefault();
+        if (latest is null || latest.Decision != ApprovalDecision.Rejected)
+        {
+            throw Conflict("只有最新审批为 Rejected 时才能重新发起审批");
+        }
+
+        var now = DateTime.UtcNow;
+        var createdAt = latest.CreatedAt >= now ? latest.CreatedAt.AddMilliseconds(1) : now;
+        db.Approvals.Add(new MntApproval
+        {
+            TicketId = ticket.Id,
+            ApproverId = latest.ApproverId,
+            Decision = ApprovalDecision.Pending,
+            Comment = "重新发起审批",
+            CreatedAt = createdAt
+        });
+        db.Histories.Add(new MntTicketHistory
+        {
+            TicketId = ticket.Id,
+            Action = HistoryAction.Commented,
+            ChangedById = actor.Id,
+            ChangedAt = createdAt,
+            Note = "Admin 重新发起审批"
+        });
+        await db.SaveChangesAsync(ct);
+        return await LoadDetailAsync(ticket.Id, ct);
+    }
+
     private async Task EnsureApprovalAsync(MntTicket ticket, DateTime now, CancellationToken ct)
     {
         ticket.ApprovalRequired = true;
@@ -418,13 +548,18 @@ public sealed class TicketService(DataverseDbContext db)
 
         var approver = await db.Users.FirstOrDefaultAsync(u => u.Role == UserRole.Admin, ct)
             ?? throw Validation("没有可用的 Admin 审批人");
+        // 保证新审批记录的 CreatedAt 晚于历史记录，便于用最新审批判断关闭条件。
+        var latestCreated = await db.Approvals
+            .Where(a => a.TicketId == ticket.Id)
+            .MaxAsync(a => (DateTime?)a.CreatedAt, ct);
+        var createdAt = latestCreated is DateTime last && last >= now ? last.AddMilliseconds(1) : now;
         db.Approvals.Add(new MntApproval
         {
             TicketId = ticket.Id,
             ApproverId = approver.Id,
             Decision = ApprovalDecision.Pending,
             Comment = "High + Open 自动触发审批",
-            CreatedAt = now
+            CreatedAt = createdAt
         });
     }
 
@@ -446,18 +581,21 @@ public sealed class TicketService(DataverseDbContext db)
         return ToDetailDto(ticket);
     }
 
-    /// <summary>演示用角色范围：Employee 只看自己创建的；Engineer 看未闭环（Open/InProgress）；Admin 看全部。</summary>
+    /// <summary>
+    /// 演示用角色范围（v2.1 部门/BU 近似）：Employee 只看自己创建的；Engineer 只看本部门（按工单 mnt_Department）未闭环工单；Admin 看全部。
+    /// </summary>
     private static IQueryable<MntTicket> ApplyScope(IQueryable<MntTicket> query, MntUser actor) => actor.Role switch
     {
         UserRole.Admin => query,
-        UserRole.Engineer => query.Where(t => t.Status != TicketStatus.Closed),
+        UserRole.Engineer => query.Where(t => t.Status != TicketStatus.Closed && t.Department == actor.Department),
         _ => query.Where(t => t.RequesterId == actor.Id)
     };
 
     private static bool CanView(MntUser actor, MntTicket ticket) => actor.Role switch
     {
         UserRole.Admin => true,
-        UserRole.Engineer => ticket.Status != TicketStatus.Closed,
+        UserRole.Engineer => ticket.Status != TicketStatus.Closed
+            && string.Equals(ticket.Department, actor.Department, StringComparison.OrdinalIgnoreCase),
         _ => ticket.RequesterId == actor.Id
     };
 
@@ -469,6 +607,7 @@ public sealed class TicketService(DataverseDbContext db)
         ticket.TicketNumber,
         ticket.Title,
         ticket.Device,
+        ticket.Department,
         ticket.Status,
         ticket.Priority,
         ToDto(ticket.Requester!),

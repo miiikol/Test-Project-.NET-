@@ -71,8 +71,13 @@ public sealed class ApiTests
 
         using var engineer = CreateClient(factory, "engineer");
         var engineerTickets = await engineer.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions);
-        Assert.Equal(5, engineerTickets!.Count);
-        Assert.All(engineerTickets, t => Assert.NotEqual(TicketStatus.Closed, t.Status));
+        Assert.Equal(2, engineerTickets!.Count);
+        Assert.Equal([2, 6], engineerTickets.Select(t => t.TicketNumber).ToArray());
+        Assert.All(engineerTickets, t =>
+        {
+            Assert.NotEqual(TicketStatus.Closed, t.Status);
+            Assert.Equal("Facility", t.Requester.Department);
+        });
     }
 
     [Fact]
@@ -106,14 +111,14 @@ public sealed class ApiTests
     public async Task FullFlow_CreateAssignInProgressClose_RecordsHistoryAndClosedAt()
     {
         using var factory = new PrototypeApiFactory();
-        using var employee = CreateClient(factory, "employee");
         using var engineer = CreateClient(factory, "engineer");
         using var admin = CreateClient(factory, "admin");
 
-        var users = await employee.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions);
+        var users = await engineer.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions);
         var engineerUser = users!.Single(u => u.EmployeeNo == "engineer");
 
-        var createResponse = await employee.PostAsJsonAsync(
+        // v2.1：Engineer 只能操作本部门（Facility）工单，因此由 engineer 自己创建再流转。
+        var createResponse = await engineer.PostAsJsonAsync(
             "/api/tickets",
             new CreateTicketRequest("传送带打滑", "EQ-300", TicketPriority.Medium),
             JsonOptions);
@@ -158,13 +163,18 @@ public sealed class ApiTests
         using var employee = CreateClient(factory, "employee");
 
         var tickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
-        var ticket1 = tickets.Single(t => t.TicketNumber == 1); // Open、无负责人
-        var ticket2 = tickets.Single(t => t.TicketNumber == 2);  // InProgress
+        var ticket1 = tickets.Single(t => t.TicketNumber == 1); // Production、Open、无负责人
+        var ticket2 = tickets.Single(t => t.TicketNumber == 2);  // Facility、InProgress
         var ticket3 = tickets.Single(t => t.TicketNumber == 3);  // Closed
 
-        // BR-02：无负责人不能进入 InProgress → 400。
+        // BR-02：本部门无负责人不能进入 InProgress → 400。
+        var createdByEngineer = await engineer.PostAsJsonAsync(
+            "/api/tickets",
+            new CreateTicketRequest("本部门待处理", "EQ-310", TicketPriority.Medium),
+            JsonOptions);
+        var facilityTicket = await createdByEngineer.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
         var br02 = await engineer.PostAsJsonAsync(
-            $"/api/tickets/{ticket1.Id}/status",
+            $"/api/tickets/{facilityTicket!.Ticket.Id}/status",
             new ChangeStatusRequest(TicketStatus.InProgress),
             JsonOptions);
         Assert.Equal(HttpStatusCode.BadRequest, br02.StatusCode);
@@ -194,5 +204,178 @@ public sealed class ApiTests
 
         var outOfScope = await employee.GetAsync($"/api/tickets/{ticket2.Id}");
         Assert.Equal(HttpStatusCode.Forbidden, outOfScope.StatusCode);
+    }
+
+    [Fact]
+    public async Task EngineerScope_Api_ListsOnlyOwnDepartmentOpenInProgress_AndBlocksDetailAndWrites()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var admin = CreateClient(factory, "admin");
+        using var engineer = CreateClient(factory, "engineer");
+        using var employee = CreateClient(factory, "employee");
+
+        var adminTickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
+        var productionOpen = adminTickets.Single(t => t.TicketNumber == 1); // Production、Open
+        var facilityClosed = adminTickets.Single(t => t.TicketNumber == 4);  // Facility、Closed
+
+        var engineerTickets = (await engineer.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
+        Assert.Equal([2, 6], engineerTickets.Select(t => t.TicketNumber).ToArray());
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/tickets/{productionOpen.Id}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/tickets/{productionOpen.Id}/history")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/tickets/{productionOpen.Id}/approvals")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.GetAsync($"/api/tickets/{facilityClosed.Id}")).StatusCode);
+
+        var users = (await admin.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
+        var engineerUser = users.Single(u => u.EmployeeNo == "engineer");
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PostAsJsonAsync(
+            $"/api/tickets/{productionOpen.Id}/assign", new AssignTicketRequest(engineerUser.Id), JsonOptions)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PostAsJsonAsync(
+            $"/api/tickets/{productionOpen.Id}/status", new ChangeStatusRequest(TicketStatus.InProgress), JsonOptions)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await engineer.PutAsJsonAsync(
+            $"/api/tickets/{productionOpen.Id}", new UpdateTicketRequest(Title: "cross-dept"), JsonOptions)).StatusCode);
+
+        // Employee 不能查看他人工单历史/审批。
+        var other = adminTickets.Single(t => t.TicketNumber == 2);
+        Assert.Equal(HttpStatusCode.Forbidden, (await employee.GetAsync($"/api/tickets/{other.Id}/history")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await employee.GetAsync($"/api/tickets/{other.Id}/approvals")).StatusCode);
+    }
+
+    [Fact]
+    public async Task EmployeeFieldPermissions_Api_TitleOkPriorityForbidden_ClosedTitleConflict()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var admin = CreateClient(factory, "admin");
+        using var employee = CreateClient(factory, "employee");
+
+        var tickets = (await admin.GetFromJsonAsync<List<TicketDto>>("/api/tickets", JsonOptions))!;
+        var ownOpen = tickets.Single(t => t.TicketNumber == 1);   // employee、Open、High
+        var ownClosed = tickets.Single(t => t.TicketNumber == 3); // employee、Closed
+
+        var titleResponse = await employee.PutAsJsonAsync(
+            $"/api/tickets/{ownOpen.Id}", new UpdateTicketRequest(Title: "空压机异响（复核）"), JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, titleResponse.StatusCode);
+        var updated = await titleResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        Assert.Equal("空压机异响（复核）", updated!.Ticket.Title);
+
+        var priorityResponse = await employee.PutAsJsonAsync(
+            $"/api/tickets/{ownOpen.Id}", new UpdateTicketRequest(Priority: TicketPriority.Medium), JsonOptions);
+        Assert.Equal(HttpStatusCode.Forbidden, priorityResponse.StatusCode);
+
+        var after = await admin.GetFromJsonAsync<TicketDetailDto>($"/api/tickets/{ownOpen.Id}", JsonOptions);
+        Assert.Equal(TicketPriority.High, after!.Ticket.Priority);
+
+        var closedResponse = await employee.PutAsJsonAsync(
+            $"/api/tickets/{ownClosed.Id}", new UpdateTicketRequest(Title: "篡改"), JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, closedResponse.StatusCode);
+        Assert.Contains("BR-01", await closedResponse.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task HighOpen_CloseRequiresApproval_ThenApprovedCanClose_Api()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var employee = CreateClient(factory, "employee");
+        using var admin = CreateClient(factory, "admin");
+
+        var createResponse = await employee.PostAsJsonAsync(
+            "/api/tickets", new CreateTicketRequest("高压泵异常", "EQ-500", TicketPriority.High), JsonOptions);
+        var created = await createResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        var ticketId = created!.Ticket.Id;
+
+        var blocked = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+
+        var approveResponse = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/approvals",
+            new DecideApprovalRequest(ApprovalDecision.Approved, Comment: "同意"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, approveResponse.StatusCode);
+
+        var closeResponse = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+        var closed = await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        Assert.Equal(TicketStatus.Closed, closed!.Ticket.Status);
+        Assert.NotNull(closed.Ticket.ClosedAt);
+    }
+
+    [Fact]
+    public async Task RejectedApproval_ResubmitThenApproveAndClose_Api()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var employee = CreateClient(factory, "employee");
+        using var engineer = CreateClient(factory, "engineer");
+        using var admin = CreateClient(factory, "admin");
+
+        var createResponse = await employee.PostAsJsonAsync(
+            "/api/tickets", new CreateTicketRequest("高温报警", "EQ-501", TicketPriority.High), JsonOptions);
+        var created = await createResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        var ticketId = created!.Ticket.Id;
+
+        var rejectResponse = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/approvals",
+            new DecideApprovalRequest(ApprovalDecision.Rejected, Comment: "信息不足"),
+            JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, rejectResponse.StatusCode);
+
+        var blocked = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+
+        var forbiddenResubmit = await engineer.PostAsync(
+            $"/api/tickets/{ticketId}/approvals/resubmit", new StringContent(string.Empty));
+        Assert.Equal(HttpStatusCode.Forbidden, forbiddenResubmit.StatusCode);
+
+        var resubmitResponse = await admin.PostAsync(
+            $"/api/tickets/{ticketId}/approvals/resubmit", new StringContent(string.Empty));
+        Assert.Equal(HttpStatusCode.OK, resubmitResponse.StatusCode);
+        var resubmitted = await resubmitResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        Assert.Equal(2, resubmitted!.Approvals.Count);
+        Assert.Single(resubmitted.Approvals, a => a.Decision == ApprovalDecision.Pending);
+
+        var blockedAgain = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
+        Assert.Equal(HttpStatusCode.Conflict, blockedAgain.StatusCode);
+
+        var approveResponse = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/approvals", new DecideApprovalRequest(ApprovalDecision.Approved), JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, approveResponse.StatusCode);
+
+        var closeResponse = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+        var closed = await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        Assert.Equal(TicketStatus.Closed, closed!.Ticket.Status);
+    }
+
+    [Fact]
+    public async Task DowngradeHigh_CancelsApprovalAndAllowsNormalClose_Api()
+    {
+        using var factory = new PrototypeApiFactory();
+        using var employee = CreateClient(factory, "employee");
+        using var admin = CreateClient(factory, "admin");
+
+        var createResponse = await employee.PostAsJsonAsync(
+            "/api/tickets", new CreateTicketRequest("冷却塔异常", "EQ-502", TicketPriority.High), JsonOptions);
+        var created = await createResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        var ticketId = created!.Ticket.Id;
+        Assert.True(created.Ticket.ApprovalRequired);
+
+        var downgradeResponse = await admin.PutAsJsonAsync(
+            $"/api/tickets/{ticketId}", new UpdateTicketRequest(Priority: TicketPriority.Medium), JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, downgradeResponse.StatusCode);
+        var downgraded = await downgradeResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        Assert.False(downgraded!.Ticket.ApprovalRequired);
+        Assert.Equal(ApprovalDecision.Cancelled, Assert.Single(downgraded.Approvals).Decision);
+        Assert.Contains(downgraded.History, h => h.Note.Contains("取消审批"));
+
+        var closeResponse = await admin.PostAsJsonAsync(
+            $"/api/tickets/{ticketId}/status", new ChangeStatusRequest(TicketStatus.Closed), JsonOptions);
+        Assert.Equal(HttpStatusCode.OK, closeResponse.StatusCode);
+        var closed = await closeResponse.Content.ReadFromJsonAsync<TicketDetailDto>(JsonOptions);
+        Assert.Equal(TicketStatus.Closed, closed!.Ticket.Status);
+        Assert.NotNull(closed.Ticket.ClosedAt);
     }
 }
