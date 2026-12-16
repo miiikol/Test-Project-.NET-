@@ -1,4 +1,4 @@
-# OpsDesk 本地核心 v2.4（.NET 10 + EF Core SQLite）
+# OpsDesk 本地核心 v2.5（.NET 10 + EF Core SQLite）
 
 > 边界：无 M365/Entra 租户，不创建云端 Dataverse 环境；OpsDesk 核心由本地 Dataverse 原型升级而来
 > （Week20 统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`），把
@@ -6,7 +6,8 @@
 > v2.1 补充了**部门/BU 记录范围、字段级权限、审批↔关闭联动、High 降级取消审批**；
 > v2.2 补充了**重开 High 必须重新审批、EF Core 迁移、乐观并发（Version）、TicketNumber 并发重试、关闭校验 409 子错误码、PAD 对账进入 dotnet test/CI**；
 > v2.3（Week17）补充了**最小审批工作台 `/demo.html`、一键演示脚本、`/api/users` 范围收窄（P1）与三张工作台截图**；
-> v2.4（Week19 / OpsDesk）补充了**真实 JWT/PBKDF2 登录（EmployeeNo 作登录名）、移除 `X-Demo-User`、工作台登录框（sessionStorage + Bearer）**。
+> v2.4（Week19 / OpsDesk）补充了**真实 JWT/PBKDF2 登录（EmployeeNo 作登录名）、移除 `X-Demo-User`、工作台登录框（sessionStorage + Bearer）**；
+> v2.5（Week20 / OpsDesk 产品化）补充了**项目/品牌统一改名 `OpsDesk.Api` + `OpsDesk.Tests`、工作台仪表概览/角色说明/导出按钮、OpenAPI/Scalar（Bearer 安全方案）与 CSV 导出接口 `GET /api/exports/tickets.csv`**。
 > **不是生产实现，也不是云端 Dataverse 替代品。**
 
 ## 1. 设计摘要
@@ -19,7 +20,9 @@
 - 认证（v2.4）：`POST /api/auth/login`（`username` 即 `EmployeeNo` + 密码）返回 Bearer JWT；所有 `/api/*`（除登录）要求 `Authorization: Bearer <token>`；从 JWT claims 取 `MntUser.Id` 作为服务层 `actorId`；**`X-Demo-User` 演示头已移除**。`/health`、`/demo.html`、`/` 匿名。
 - 规则：BR-01 / BR-02 / BR-03 + 字段级权限 + 审批生命周期（Pending / Approved / Rejected / Cancelled）+ BR-04（仅 Admin 可重开；重开 High 必须重新审批）。
 - 并发（v2.2）：`mnt_Ticket.mnt_Version` 乐观并发版本号（每次写操作 +1，EF 以原始版本作为 UPDATE 条件）；`TicketNumber = Max+1` 撞唯一索引或 SQLite 写锁时清理跟踪并重试。
-- 工作台（v2.3/v2.4）：`src/OpsDesk.Api/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`。
+- 工作台（v2.3/v2.4/v2.5）：`src/OpsDesk.Api/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`；v2.5 增加仪表概览、角色说明与 Admin「导出 CSV」按钮。
+- OpenAPI / Scalar（v2.5）：`AddOpenApi` + `MapOpenApi`（`/openapi/v1.json`）与 `MapScalarApiReference`（`/scalar/v1`），文档声明 `Bearer`（HTTP bearer / JWT）安全方案；本地/演示用常开，`/api/*` 仍要求 Bearer。
+- CSV 导出（v2.5）：`GET /api/exports/tickets.csv`（仅 Admin；`status`/`priority`/`department` 过滤；固定 10 列表头 + UTF-8 BOM + `Content-Disposition` 附件名），字段 ↔ KPI/PAD 映射见 [business-analysis.md](business-analysis.md) §6.1。
 - 一键演示（v2.3/v2.4）：`scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，登录后完成 PAD 对账）。
 
 ## 2. 表与关系
@@ -120,6 +123,9 @@ JWT 从 `POST /api/auth/login` 获取；`TicketDto` 末尾返回 `version`；更
 | GET | `/health` | 存活检查（匿名） | 200 |
 | GET | `/` | 重定向到 `/demo.html`（审批工作台） | 302 |
 | GET | `/demo.html` | 原生静态工作台页面（登录框 + 无框架） | 200 |
+| GET | `/openapi/v1.json` | OpenAPI 文档（匿名；`OpsDesk API` + `Bearer` securityScheme/securityRequirement） | 200 |
+| GET | `/scalar/v1` | Scalar API 参考 UI（匿名；本地/演示用，输入 Bearer Token 调试） | 200 |
+| GET | `/api/exports/tickets.csv` | CSV 导出（**仅 Admin**）：可选 `status` / `priority` / `department` 过滤；固定 10 列；UTF-8 BOM；`Content-Disposition: attachment; filename="opsdesk-tickets-<yyyyMMdd>.csv"` | 200 / 401 / 403 |
 | POST | `/api/auth/login` | 登录（匿名）：`{ "username": "admin", "password": "..." }` → JWT + 用户信息 | 200 |
 | GET | `/api/users` | 按 JWT 身份范围列出用户（Employee 自己 / Engineer 本部门 / Admin 全部） | 200 |
 | GET | `/api/tickets?status=&priority=` | 按 JWT 身份范围查询工单，可按状态/优先级筛选 | 200 |
@@ -136,16 +142,33 @@ JWT 从 `POST /api/auth/login` 获取；`TicketDto` 末尾返回 `version`；更
 错误统一 ProblemDetails（`application/problem+json`，带 `code` 扩展：`validation` / `unauthorized` / `invalid_credentials` / `forbidden` / `notfound` / `conflict` 或细分码 `approval_pending` / `approval_rejected` / `approval_missing` / `concurrency_conflict` / `ticket_number_conflict`）：
 400 业务校验、401 缺少/无效/过期 Bearer Token 或登录失败、403 越权、404 不存在、409 规则冲突（审批未通过关闭、关闭后修改、重复审批、并发冲突、编号冲突、同状态流转等）。
 
-## 7. 审批工作台 `/demo.html`（v2.3/v2.4 OpsDesk）
+### 6.1 CSV 导出契约（v2.5，Week21 PAD 直接读取）
+
+`GET /api/exports/tickets.csv` 返回 `text/csv; charset=utf-8`（带 UTF-8 BOM，兼容 Excel/PAD 中文），按 `ticketNumber` 升序：
+
+```text
+ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired
+```
+
+- 前 8 列与 PAD 输入格式（`high-priority-open-2026-12-13.csv`）同名兼容；追加 `department`、`approvalRequired` 支持部门与审批 KPI；字段 ↔ KPI / PAD 映射详见 [business-analysis.md](business-analysis.md) §6.1。
+- `createdAt`/`closedAt` 为 ISO 8601 UTC（`yyyy-MM-ddTHH:mm:ssZ`）；未关闭时 `closedAt`/`closedBy` 为空串；`closedBy` 取最近一次 `Closed` 历史的操作人 `EmployeeNo`（重开后再关闭取最新一次）。
+- 过滤参数：`status=Open|InProgress|Closed`、`priority=High|Medium|Low`、`department=Production|Facility`（空则全量）；EF 参数化查询。
+- 权限：仅 `Admin`；`Employee`/`Engineer` → 403 `forbidden`；无 token → 401 `unauthorized` + `WWW-Authenticate: Bearer`。
+- 响应头：`Content-Disposition: attachment; filename="opsdesk-tickets-<yyyyMMdd>.csv"`（日期取 UTC）。
+
+## 7. 审批工作台 `/demo.html`（v2.3/v2.4/v2.5 OpsDesk 产品化）
 
 `src/OpsDesk.Api/wwwroot/demo.html` 是单文件原生静态页（纯 HTML/CSS/JS，无第三方框架/CDN，随 Web SDK 内容根 `wwwroot` 提供）：
 
-- **登录框**：用户名（EmployeeNo）+ 密码 → `POST /api/auth/login`；成功后 JWT 存 `sessionStorage`（`opsdesk_token` / `opsdesk_user`），所有 `fetch` 自动带 `Authorization: Bearer <token>`；退出登录清空 sessionStorage；401 时回到登录页并显示错误码（如 `invalid_credentials`）。
+- **登录框**：用户名（EmployeeNo）+ 密码 → `POST /api/auth/login`；成功后 JWT 存 `sessionStorage`（`opsdesk_token` / `opsdesk_user`），所有 `fetch` 自动带 `Authorization: Bearer <token>`；退出登录清空 sessionStorage；登录失败显示 `401 invalid_credentials 用户名或密码错误`；token 过期（401）自动清会话回到登录页并提示“登录已过期，请重新登录”。
+- **仪表概览（v2.5）**：顶部 4 张卡片——High + 未闭环（含编号，如 `#1 #5 #7`）、需审批（未闭环，种子 3）、当前身份可见工单（admin 8 / employee 4 / engineer 2）、我的范围（角色 + 部门）。
 - **High + 未闭环**：左侧固定展示 `priority=High` 且 `status != Closed` 的工单编号 chips（admin 登录后为 `#1 #5 #7`），下方展示当前身份可见的全部工单（Employee 仅见自己 4 条、Engineer 本部门 2 条）。
 - **工单详情**：设备、部门、报修人、负责人、优先级、状态、是否需审批、`Version`、`ClosedAt`，以及审批记录表与历史记录表。
-- **操作按钮**：审批通过 / 审批驳回 / 重新发起审批 / 关闭工单 / 重开工单（带可选审批意见；仅 Admin 可操作，其他人按钮禁用；请求携带当前 `Version`）。
+- **操作按钮**：审批通过 / 审批驳回 / 重新发起审批 / 关闭工单 / 重开工单（带可选审批意见；仅 Admin 可操作，其他人按钮禁用；请求携带当前 `Version`）；按钮下方按角色显示操作说明（说明为何禁用）。
+- **导出 CSV（v2.5）**：Admin 在列表右上角可见「导出 CSV」按钮，携带 Bearer 调用 `GET /api/exports/tickets.csv` 并下载 `opsdesk-tickets.csv`；其他角色不显示按钮。
 - **409 子错误码可见**：结果区显示如 `409 approval_pending 审批未通过（Pending）的 High 工单不能关闭，请先完成审批`；成功显示 `HTTP 200 关闭工单成功：工单 #1 状态 Closed`。页面兼容 ProblemDetails 顶层 `code` 与 `extensions.code`。
-- 左侧附「演示提示」5 步操作指引，便于现场演示；页面不再发送 `X-Demo-User`。
+- 左侧附「演示提示」5 步操作指引，便于现场演示；页面不再发送 `X-Demo-User`；所有动态文本用转义/`textContent` 输出，不拼接未转义 HTML。
+- 新截图（Week20）：`docs/images/opsdesk-admin-dashboard.png`（admin 仪表+列表+详情）、`opsdesk-approval-409.png`（409 approval_pending）、`opsdesk-employee-view.png`（employee 4 条、按钮禁用、无导出按钮）。
 
 实测截图（Playwright + 本机 Edge，登录 admin 后截取；`-KeepRunning` 启动的原型）：
 
@@ -293,19 +316,51 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"priority":"Medium"}'
 ```
 
-## 12. 测试与规则映射（86 个测试）
+## 12. 测试与规则映射（95 个测试）
 
 | 测试文件 | 数量 | 覆盖 |
 | --- | --- | --- |
 | `ModelTests` | 2 | 四张表名、两个 User→Ticket 外键与 Restrict/SetNull 删除行为、Ticket/Approval 的 Restrict；种子 3 用户（含 PBKDF2 哈希）+ 8 工单 + 3 待审批 + 部门（含工单归属部门）+ InProgress/Closed 约束 |
 | `TicketServiceTests` | 41 | BR-01/02/03；v2.1 部门范围（跨部门/本部门 Closed 的详情/历史/审批/写操作 403、Employee 代建 403、报修人部门变更不导致工单范围漂移）、字段级权限（Title/Device 可改、Priority 403、Closed Title 409）、审批↔关闭联动（Pending/Rejected 409、Approved 可关闭）、Rejected 重发审批（仅 Admin，重复/无需审批 409）、High 降级取消审批（Cancelled + 历史 + 普通关闭、Engineer 降级 403）、审批通过与驳回/重复审批、简化 BR-04 重开、范围查询；v2.3 新增 `GetUsers` 范围（Employee 自己 / Engineer 本部门 / Admin 全部）。（**41 个原业务断言不变**） |
 | `ApiTests` | 19 | `/health` 匿名、缺少 Bearer 401、三种身份登录后列表范围（8/4/2）、字段权限 API、High 创建→关闭 409→审批→关闭、Rejected→重发→审批→关闭 E2E、降级取消审批→关闭 E2E、跨部门详情/历史/审批/写操作 403、创建→分配→InProgress→关闭全流程、规则错误码 400/403/409；v2.2：重开 High 需重新审批 E2E、重开 Medium 直接关闭、同版本并发一个 200 一个 409 无静默覆盖、并发创建编号唯一、关闭 409 细分错误码；v2.3：`/api/users` 范围收窄、`/demo.html` 静态页内容、`/` 重定向（Week19 仅把认证 helper 从 `X-Demo-User` 适配为真实登录 Bearer，业务断言保留） |
-| `AuthTests` | 13 | Week19 新增：admin/employee/engineer 登录与 JWT claims（sub/Name/Role/department/issuer/audience）、错误密码/未知用户 401 `invalid_credentials`、缺失参数 400、无 token 401 + `WWW-Authenticate`、仅 `X-Demo-User` 401、篡改/过期 token 401、Token 身份优于演示头（Employee 仅 4 条）、Employee 审批 403、Engineer 关闭 403、工作台登录契约（登录框/sessionStorage/Authorization/Bearer/`approval_pending`/无 `X-Demo-User`）、PBKDF2 哈希与校验 |
+| `AuthTests` | 14 | Week19：admin/employee/engineer 登录与 JWT claims（sub/Name/Role/department/issuer/audience）、错误密码/未知用户 401 `invalid_credentials`、缺失参数 400、无 token 401 + `WWW-Authenticate`、仅 `X-Demo-User` 401、篡改/过期 token 401、Token 身份优于演示头（Employee 仅 4 条）、Employee 审批 403、Engineer 关闭 403、工作台登录契约（登录框/sessionStorage/Authorization/Bearer/`approval_pending`/无 `X-Demo-User`）、PBKDF2 哈希与校验；Week20：工作台产品化契约（`overview` 仪表、`stat-*`、`btn-export`、导出接口引用、过期提示、无外部脚本） |
+| `ExportTests` | 8 | Week20 新增：导出无 token 401 + `WWW-Authenticate`；Employee/Engineer 403 `forbidden`；Admin 200（`text/csv; charset=utf-8`、`Content-Disposition` 附件名、UTF-8 BOM、10 列表头、8 行按 ticketId 排序、Closed 工单 `closedAt`/`closedBy`、未关闭为空）；`status`/`priority`/`department` 过滤；High+Open 与 PAD 期望 `1,5,7` 一致；含逗号/引号标题的 CSV 转义保持 10 列；`/openapi/v1.json` 匿名 200 且含 `Bearer`/JWT/登录与导出路径；`/scalar/v1` 匿名 200 HTML |
 | `MigrationTests` | 1 | 空库 `MigrateAsync` 建四表、唯一索引（`IX_mnt_User_mnt_EmployeeNo` / `IX_mnt_Ticket_mnt_TicketNumber`）、`mnt_Version` 列、`mnt_PasswordHash` 列、外键删除行为（RESTRICT / SET NULL），且迁移后可写入种子（3 用户/8 工单/3 审批，用户哈希以 `PBKDF2$` 开头） |
 | `ReliabilityTests` | 9 | v2.2 重开策略（High 重开新建 Pending 并拦截关闭、旧审批保留审计、审批后可关闭；Medium 直接关闭；High 重开 InProgress 无负责人被 BR-02 拒）；乐观并发（过期 version 409 不覆盖、两个 DbContext 并发更新一个成功一个并发异常）；并发创建（4 并发不重复编号）；关闭 409 细分（pending/rejected/missing） |
 | `PadCsvConsistencyTests` | 1 | PAD Excel 流输出 CSV（`#1/#5/#7`）与 admin 调 API `High + 未闭环` 结果一致，随 `dotnet test` / CI 自动执行 |
 
 ## 13. 本机冒烟记录
+
+### Week20（2026-12-16，v2.5 / OpsDesk 产品化）
+
+- 测试：`tests/OpsDesk.Tests` **95/95**；全解决方案 **211/211**（Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 + OpsDesk 95）。
+- 一键演示（改名后默认模式，退出码 0）：`STEP 1/4: building OpsDesk.Api ...`、`DB: ...opsdesk-demo-*.db`、`PASS ... 1,5,7`、`CLEANUP` 正常。
+- 接口实测（本机 `http://127.0.0.1:18091`，先 `dotnet build -c Release` 后运行 `OpsDesk.Api.dll`）：
+  `HEALTH=Healthy SERVICE=OpsDesk`、`OPENAPI_HTTP=200 LEN=12168`、`SCALAR_HTTP=200 HAS_SCALAR=True`、`ANON_EXPORT_HTTP=401`。
+- 浏览器 E2E（Playwright + 本机 Edge，1440×1000）：
+
+```text
+ADMIN_USER=admin（王敏 · Admin · Facility）
+STAT_HIGH=3
+STAT_APPROVAL=3
+STAT_VISIBLE=8
+STAT_ROLE=Admin
+EXPORT_VISIBLE=true
+ACTION_HINT=Admin：审批通过/驳回、关闭、重开、重新发起审批可用；High 工单需审批通过后才能关闭。
+BLOCKED=409 approval_pending 审批未通过（Pending）的 High 工单不能关闭，请先完成审批
+CLOSED_MSG=HTTP 200 关闭工单成功：工单 #1 状态 Closed
+EMPLOYEE_USER=employee（张伟 · Employee · Production）
+EMPLOYEE_STAT_HIGH=2
+EMPLOYEE_STAT_VISIBLE=4
+EMPLOYEE_EXPORT_VISIBLE=false
+EMPLOYEE_CLOSE_DISABLED=true
+EMPLOYEE_APPROVE_DISABLED=true
+EMPLOYEE_ACTION_HINT=Employee：只读自己创建的工单；审批/关闭/重开仅 Admin 可用（按钮已禁用）。
+CONSOLE_ERRORS=1 :: Failed to load resource: the server responded with a status of 409 (Conflict)
+```
+
+> 唯一 console error 是刻意点击「关闭工单」触发 `409 approval_pending` 的浏览器网络日志（预期行为）。
+> 新截图：`docs/images/opsdesk-admin-dashboard.png`、`docs/images/opsdesk-approval-409.png`、`docs/images/opsdesk-employee-view.png`。
 
 ### Week19（2026-12-16，v2.4 / OpsDesk 真实登录）
 
@@ -425,7 +480,9 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 - **编号并发**：`TicketNumber = Max+1` + 唯一索引 + 重试仅适用于 SQLite 单机演示；云端应使用 Dataverse 自动编号列（AutoNumber）。
 - **审计**：原型没有 Dataverse 的 Audit History / 列级审计开关；历史表只记录业务动作。
 - **项目命名**：Week20 已统一改名为 `src/OpsDesk.Api`、`tests/OpsDesk.Tests`、数据库 `opsdesk.db`；历史 Week19 验收记录中的旧名 `DataversePrototype` 保留说明，不改变当时事实。
-- **后续**：真实云端 Dataverse 落地仍「待租户」；PL-900 自测与演示视频后置；阶段三可复用 v2.4 工作台（登录版）、一键演示脚本、三张截图与 5 步演示步骤。
+- **OpenAPI/Scalar（v2.5）**：仅本地/演示用，未按生产环境关停或加鉴权；Scalar UI 需手动在 Authorize 填 Bearer token（无 OAuth 登录流）；生产化时按环境开关并评估暴露面。
+- **CSV 导出（v2.5）**：仅 Admin；未含审批等待时长/驳回次数列（审批表未导出）；`closedBy` 由历史表推导（种子/正常关闭来自 `Closed` 历史，直接改库或缺失历史时为空）；导出为全量内存生成，适合当前 8 条演示数据，大数据量应改为流式输出。PAD 端到端接入留待 Week21。
+- **后续**：真实云端 Dataverse 落地仍「待租户」；PL-900 自测与演示视频后置；阶段三可复用 v2.5 工作台（登录+仪表+导出）、一键演示脚本、新三张截图与 5 步演示步骤。
 
 ## 15. 关联
 
@@ -434,5 +491,6 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 - Dataverse 四表模型 v2 / v2.1 规则：[powerplatform-data-model.md](powerplatform-data-model.md)（§1.9）
 - PAD 日报与 Excel 流：[powerplatform-data-model.md](powerplatform-data-model.md) 第 2–3 节、[pad-excel-flow.md](pad-excel-flow.md)
 - 对账脚本：`scripts/verify-pad-high-open.ps1`；一键演示：`scripts/run-local-demo.ps1`；CI 对账测试：`tests/OpsDesk.Tests/PadCsvConsistencyTests.cs`
-- 工作台：`src/OpsDesk.Api/wwwroot/demo.html`；截图：`docs/images/demo-workbench-admin.png`、`docs/images/demo-workbench-409-approval-pending.png`、`docs/images/demo-workbench-closed.png`
+- 工作台：`src/OpsDesk.Api/wwwroot/demo.html`；截图：`docs/images/opsdesk-admin-dashboard.png`、`docs/images/opsdesk-approval-409.png`、`docs/images/opsdesk-employee-view.png`（Week19 旧图 `demo-workbench-*.png` 保留作历史记录）
+- 导出字段映射：`docs/business-analysis.md` §6.1；导出接口测试：`tests/OpsDesk.Tests/ExportTests.cs`
 - Power Platform 全景与 ALM：[powerplatform-fundamentals.md](powerplatform-fundamentals.md)

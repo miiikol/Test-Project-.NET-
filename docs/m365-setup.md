@@ -187,8 +187,14 @@ teams login --help    # --device-code
 | 91 | 业务分析初稿 | ✅ | [docs/business-analysis.md](business-analysis.md)：背景/干系人、AS-IS→TO-BE、角色权限矩阵、BR-01~04/AC-01~07、KPI 口径、非功能、验收口径、风险与未决 |
 | 92 | 测试不退化（≥85）+ CI | ✅ | 原型测试 86/86（原 73 个行为测试全部保留并按认证契约适配 + AuthTests 13 个登录/401/403/角色/工作台契约）；全解决方案 202/202；CI 绿；一键演示脚本自动生成临时 JWT 密钥并通过 JWT 登录对账 |
 | 93 | OpsDesk 品牌与边界 + 追踪表 Week19 | ✅ | README 首屏改为 OpsDesk（`src/DataversePrototype` 暂用路径；Maintenance.Api/Teams 作为 v0/M365 附录；无 M365 依赖）；追踪表 Week19；PR |
+| 94 | Week20 项目/品牌统一改名 | ✅ | rename-only commit：`src/DataversePrototype` → `src/OpsDesk.Api`、`tests/DataversePrototype.Tests` → `tests/OpsDesk.Tests`、命名空间 `OpsDesk.Api`/`OpsDesk.Tests`、`DotNetM365Learning.sln`、CI、`scripts/run-local-demo.ps1`、DB `opsdesk.db`、docs；旧 `Maintenance.Api` 未改；改名后 86/86 与一键演示 PASS |
+| 95 | Week20 工作台产品化 + 新截图 | ✅ | 仪表概览（High 未闭环/需审批/可见工单/角色范围）、角色操作说明、Admin「导出 CSV」按钮、401 过期提示；Playwright+Edge 实测 `STAT_HIGH=3/STAT_APPROVAL=3/STAT_VISIBLE=8`、employee 4 条按钮禁用；截图 `docs/images/opsdesk-admin-dashboard.png`、`opsdesk-approval-409.png`、`opsdesk-employee-view.png` |
+| 96 | Week20 OpenAPI / Scalar | ✅ | `Microsoft.AspNetCore.OpenApi` 10.0.15 + `Scalar.AspNetCore` 3.3.0（本机 NuGet 缓存可用）；`/openapi/v1.json` 匿名 200（`OpsDesk API` + `Bearer` JWT securityScheme/securityRequirement）、`/scalar/v1` 匿名 200 HTML；`/api/*` 仍 Bearer |
+| 97 | Week20 CSV 导出接口 | ✅ | `GET /api/exports/tickets.csv`（仅 Admin；`status`/`priority`/`department` 过滤；10 列固定表头含 `department`/`approvalRequired`；UTF-8 BOM；`Content-Disposition`）；401/403/表头/8 行排序/过滤/CSV 转义/PAD `1,5,7` 兼容测试覆盖 |
+| 98 | Week20 业务分析补充 + 文档 | ✅ | [business-analysis.md](business-analysis.md) §6.1 导出字段 ↔ KPI ↔ PAD 列映射 + Week20 变更；README、ADR-0001、[dataverse-prototype.md](dataverse-prototype.md) v2.5 同步 |
+| 99 | Week20 测试 / CI / 追踪表 | ✅ | `tests/OpsDesk.Tests` **95/95**（Auth 14 + Export 8 新增；原 86 全部保留）；全解决方案 **211/211**；`run-local-demo.ps1` 改名后 PASS；CI 三 job 绿；PR 合并；追踪表 Week20 |
 
-> 说明：Week19 OpsDesk 正式开工——核心定稿（ADR-0001）、真实 JWT 登录替换演示头、工作台登录与业务分析初稿完成；71 个 v0 测试与 86 个 OpsDesk 测试全绿（合计 202）。PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
+> 说明：Week20 OpsDesk 产品化——项目/品牌统一改名（OpsDesk.Api/OpsDesk.Tests）、工作台仪表概览与导出按钮、OpenAPI/Scalar（Bearer 文档）、CSV 导出接口（Week21 PAD 输入契约）与业务分析映射完成；71 个 v0 测试与 95 个 OpsDesk 测试全绿（合计 211）。PL-900 自测与演示视频继续后置（待租户项保持「待租户」）。
 
 ## 6. 安全注意
 

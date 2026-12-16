@@ -45,13 +45,13 @@
 
 - 认证代码在仓库内存在两套（`Maintenance.Api` 与 OpsDesk 各自命名空间），短期有重复；Week22 工程化时可评估抽取共享库，但本周不为抽象而抽象。
 - ~~`src/DataversePrototype` 命名与 OpsDesk 品牌不一致，作为技术债记录，计划 Week20 统一名称。~~ **2026-12-16（Week20）已完成**：目录/项目/命名空间统一为 `src/OpsDesk.Api`、`tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`；认证与业务规则未改动。
-- OpsDesk 仍未补 OpenAPI/Scalar、Docker/Compose、附件等 v0 已有能力；列入后续周次 Must-have/工程化。
+- ~~OpsDesk 仍未补 OpenAPI/Scalar、Docker/Compose、附件等 v0 已有能力；列入后续周次 Must-have/工程化。~~ **2026-12-16（Week20）已补 OpenAPI/Scalar（`/openapi/v1.json`、`/scalar/v1`，声明 JWT Bearer）与 CSV 导出 `GET /api/exports/tickets.csv`（仅 Admin，字段 ↔ KPI/PAD 映射见业务分析 §6.1）**；Docker/Compose、附件仍列 Week22+ 工程化。
 - `X-Demo-User` 已移除；旧前端/脚本若仍依赖演示头会得到 401（已同步更新工作台、对账脚本与测试）。
 
 ### 后续行动
 
 1. Week19：完成 JWT 登录、工作台登录、业务分析初稿（本 ADR 已落地）。
-2. Week20：工作台产品化、品牌/目录统一、OpenAPI/Scalar。
+2. Week20（已完成）：工作台产品化、品牌/目录统一、OpenAPI/Scalar、CSV 导出接口（`opsdesk` 改名，旧 `Maintenance.Api` 未动）。
 3. Week21：OpsDesk 导出 → PAD 日报/高优先级/归档闭环。
 4. Week22：工程化（Docker Compose、迁移/种子、CI/端到端）。
 5. 拿到租户时（Stretch）：再将 Teams/Graph/Entra 适配到 OpsDesk，而非反向迁就 v0。
