@@ -1,9 +1,9 @@
-# OpsDesk 业务分析（v1.1，Week21 更新）
+# OpsDesk 业务分析（v1.2，Week22 更新）
 
-- 日期：2026-12-16（Week19 初稿；Week20 补充导出字段映射；Week21 补充 PAD 实时导出闭环）
+- 日期：2026-12-16（Week19 初稿；Week20 导出字段映射；Week21 PAD 实时闭环；Week22 运维与安全加固）
 - 范围：设备维保工单闭环平台 OpsDesk（核心 API：`src/OpsDesk.Api`，Week20 起统一命名）
-- 状态：初稿 + Week20/21 补充；后续在 Week22–23 随工程化/作品文档继续补齐
-- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)
+- 状态：初稿 + Week20–22 补充；后续在 Week23 随作品文档/演示继续补齐
+- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[docs/opsdesk-ops.md](opsdesk-ops.md)
 
 ## 1. 业务背景与目标
 
@@ -141,25 +141,27 @@
 
 | 维度 | 要求 | 当前落地 |
 | --- | --- | --- |
-| 身份与安全 | 真实登录、密码哈希、JWT 校验、401/403 ProblemDetails | PBKDF2-HMACSHA256（10 万次迭代 + 随机盐 + 固定时间比较）；JWT HS256 校验 issuer/audience/签名/有效期；密钥仅 User Secrets/环境变量；`X-Demo-User` 已移除 |
-| 数据与迁移 | 空库可迁移建四表/索引/外键；迁移文件入库 | EF Core 迁移 `InitialCreate` + `AddUserPasswordHash`；启动 `Database.Migrate()`；`MigrationTests` 校验建库结果 |
-| 并发与一致性 | 不静默覆盖；编号不重复 | `mnt_Version` 乐观并发；编号唯一索引 + 清理跟踪重试；服务内多步写为单次 `SaveChanges` 语义（显式事务列入 Should-have） |
-| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，含 STEP 5 实时导出；默认导出后停 API）；`tests/OpsDesk.Tests` 95 个 + 全解决方案 211 个离线测试 |
-| 错误可解释 | ProblemDetails + 409 子错误码 | `approval_pending`/`approval_rejected`/`approval_missing`/`concurrency_conflict`/`ticket_number_conflict`/`invalid_credentials`/`unauthorized`/`forbidden` |
+| 身份与安全 | 真实登录、密码哈希、JWT 校验、401/403 ProblemDetails、登录限流、安全默认开关 | PBKDF2-HMACSHA256（10 万次迭代 + 随机盐 + 固定时间比较）；JWT HS256 校验 issuer/audience/签名/有效期；密钥仅 User Secrets/环境变量；`X-Demo-User` 已移除；Week22：`POST /api/auth/login` 按 IP 固定窗口 5 次/分钟（超限 429 `rate_limited`）；`Seed__DemoUsers` / `OpenApi__Enabled` 在 Production 默认关闭 |
+| 数据与迁移 | 空库可迁移建四表/索引/外键；迁移文件入库 | EF Core 迁移 `InitialCreate` + `AddUserPasswordHash`；启动 `Database.Migrate()`；`MigrationTests` 校验建库结果；Week22 起种子写入受 `Seed__DemoUsers` 控制（Production 默认不写入演示账号） |
+| 并发与一致性 | 不静默覆盖；编号不重复；写失败无部分落库 | `mnt_Version` 乐观并发；编号唯一索引 + 清理跟踪重试；Week22 事务边界审计确认所有写操作单次 `SaveChangesAsync`（EF 隐式事务），补失败原子性测试，不拆显式事务 |
+| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，显式本地演示开关，含 STEP 5 实时导出；默认导出后停 API）；`tests/OpsDesk.Tests` 103 个 + 全解决方案 219 个离线测试 |
+| 错误可解释 | ProblemDetails + 409 子错误码 | `approval_pending`/`approval_rejected`/`approval_missing`/`concurrency_conflict`/`ticket_number_conflict`/`invalid_credentials`/`rate_limited`/`unauthorized`/`forbidden` |
 | 审计 | 关键动作留痕 | `mnt_TicketHistory` + `mnt_Approval` 全量记录 |
 | 本地优先/无租户 | 不依赖 M365 租户；不伪造云端结果 | M365/Graph/Teams 仅附录/Stretch；真实 Dataverse/Power Platform 待租户 |
 | 自动化分析 | PAD 读 OpsDesk 实时导出生成日报/清单/归档 | `export-opsdesk-tickets.ps1`（Admin JWT → `exports\opsdesk-tickets.csv`，10 列/8 行）→ PAD `TicketDailyReport`（6/2/2/2/3/5 + 6 行）与 `HighPriorityOpenTickets_Live`（3 行 1,5,7 + 归档）→ `verify-pad-live.ps1` PASS；旧 Excel v1 流保留 |
-| 可观测性/运维 | 健康检查、日志、OpenAPI/Scalar、后续 Docker | `/health` 匿名；`/openapi/v1.json` + `/scalar/v1` 可用并声明 JWT Bearer（本地/演示用）；Docker 列入 Week22 |
+| 可观测性/运维 | 健康检查、日志、OpenAPI/Scalar 开关、容器化 | `/health` 匿名；`/openapi/v1.json` + `/scalar/v1` 仅在 Development 或 `OpenApi__Enabled=true` 映射；Week22 `Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、SQLite 数据卷、JWT 环境变量；CI `OpsDesk Docker Build/Smoke` 验证） |
 
 ## 8. 验收口径（当前迭代）
 
-- 登录：`POST /api/auth/login` 使用 `EmployeeNo + 密码` 返回 `accessToken`/`tokenType=Bearer`/`expiresAt`/`user`；错误密码/未知用户 401 `invalid_credentials`；缺失参数 400 `validation`。
+- 登录：`POST /api/auth/login` 使用 `EmployeeNo + 密码` 返回 `accessToken`/`tokenType=Bearer`/`expiresAt`/`user`；错误密码/未知用户 401 `invalid_credentials`；缺失参数 400 `validation`；Week22 起同一 IP 每分钟第 6 次登录返回 429 ProblemDetails `rate_limited`（正常登录在前 5 次内不受影响）。
 - 受保护资源：`/api/users`、`/api/tickets*` 不带/带错误/过期 token 返回 401 ProblemDetails + `WWW-Authenticate: Bearer`；仅带 `X-Demo-User` 返回 401；`/health`、`/demo.html` 匿名 200。
-- 角色与规则：admin 8 / employee 4 / engineer 2 可见范围；原有 73 个行为断言全部保留并通过；新增登录/401/403/角色/工作台测试后 OpsDesk 测试 **95/95**，全解决方案 **211/211**（数字以仓库当前状态为准）。
+- 安全默认开关（Week22）：Development 默认写入演示种子并开放 OpenAPI/Scalar；Production 默认不写入演示账号（admin 登录 401）且 `/openapi/v1.json`、`/scalar/v1` 返回 404，仅显式 `Seed__DemoUsers=true` / `OpenApi__Enabled=true` 时开启（本地 compose / `run-local-demo.ps1` 显式开启，仅演示用）。
+- 角色与规则：admin 8 / employee 4 / engineer 2 可见范围；原有 73 个行为断言全部保留并通过；Week19–22 补认证/导出/开关/限流/原子性测试后 OpsDesk 测试 **103/103**，全解决方案 **219/219**（数字以仓库当前状态为准）。
 - 工作台（Week20 产品化）：`/demo.html` 登录框 → token 存 `sessionStorage` → 所有 API 请求带 `Authorization: Bearer`；顶部仪表概览（High+未闭环 3 / 需审批未闭环 3 / 可见工单 8 或 4 / 角色范围）；admin 可见 High+未闭环 `#1/#5/#7`，关闭 Pending 显示 `409 approval_pending`，审批后可关闭；employee 登录仅见自己 4 条、操作按钮禁用且说明原因；Admin 顶部可点击「导出 CSV」（`GET /api/exports/tickets.csv`）；401 过期自动清会话回登录页并提示；退出登录清空 sessionStorage。
 - 导出接口（Week20）：`GET /api/exports/tickets.csv` 仅 Admin 200（`text/csv; charset=utf-8`，表头固定 10 列，UTF-8 BOM，`Content-Disposition` 文件名 `opsdesk-tickets-<yyyyMMdd>.csv`）；无 token 401；Employee/Engineer 403；支持 `status`/`priority`/`department` 过滤；种子全量 8 行、High+Open 为 `1,5,7`。
-- OpenAPI/Scalar（Week20）：`GET /openapi/v1.json`（匿名 200，含 `OpsDesk API` 与 `Bearer` securityScheme/securityRequirement）；`GET /scalar/v1`（匿名 200 HTML）；`/health` 匿名；`/api/*` 仍要求 Bearer。
-- 一键演示（Week21）：`scripts/run-local-demo.ps1` 自动以随机开发密钥启动、健康检查、`/demo.html` 200、JWT 登录后 PAD 对账 PASS `1,5,7`、STEP 5 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`），默认导出后停止并清理 API 进程；`-KeepRunning` 保留 API。
+- OpenAPI/Scalar（Week20/22）：Development 默认或 `OpenApi__Enabled=true` 时 `GET /openapi/v1.json`（匿名 200，含 `OpsDesk API` 与 `Bearer` securityScheme/securityRequirement）与 `GET /scalar/v1`（匿名 200 HTML）可用；Production 默认 404；`/health` 匿名；`/api/*` 仍要求 Bearer。
+- 一键演示（Week21/22）：`scripts/run-local-demo.ps1` 显式设置本地演示开关（`Seed__DemoUsers=true`/`OpenApi__Enabled=true`，退出恢复），自动以随机开发密钥启动、健康检查、`/demo.html` 200、JWT 登录后 PAD 对账 PASS `1,5,7`、STEP 5 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`），默认导出后停止并清理 API 进程；`-KeepRunning` 保留 API。
+- 运维加固（Week22）：Production 默认关闭种子与 OpenAPI/Scalar（实测 `PROD_HEALTH=Healthy`、`PROD_LOGIN_HTTP=401`、`PROD_OPENAPI_HTTP=404`、`PROD_SCALAR_HTTP=404`）；登录限流 429 `rate_limited`；事务边界审计为单次 `SaveChangesAsync` + 失败原子性测试；容器 compose 非 root / healthcheck / 数据卷 `opsdesk-data` / `JWT_SIGNING_KEY` 必填，由 CI `OpsDesk Docker Build/Smoke` job 验证构建、healthy、登录导出、重启持久化（本机无 Docker，未本地实跑）。详见 [opsdesk-ops.md](opsdesk-ops.md)。
 - PAD 实时闭环（Week21）：在 Power Automate Desktop 手动运行 `TicketDailyReport` 与 `HighPriorityOpenTickets_Live`（均读 `exports\opsdesk-tickets.csv`），产出 `daily-report-2026-12-13.md`（6/2/2/2/3/5 + 6 行明细 #2/#4/#5/#6/#7/#8）、`high-priority-open-2026-12-13.csv`（10 列/3 行 1,5,7）与 `archive\opsdesk-tickets-2026-12-13.csv`；`scripts/verify-pad-live.ps1` 输出 `PAD_LIVE: PASS`；PAD 桌面 GUI 不进 CI。
 
 ## 9. 风险与未决问题
@@ -167,8 +169,8 @@
 | 问题 | 当前处理 | 后续计划 |
 | --- | --- | --- |
 | 目录名与品牌 OpsDesk 不一致 | Week20 已统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库 `opsdesk.db` | 已完成（Week20） |
-| 显式事务/回滚测试未做 | 多步写依赖单次 `SaveChanges`；文档已注明 | Should-have：显式事务 + 回滚测试 |
-| 登录限流/失败锁定/刷新令牌未做 | 仅 JWT 有效期（60 分钟）+ sessionStorage | Week20+ 视需要补限流/刷新 |
+| 显式事务/回滚测试 | Week22 审计：所有写操作单次 `SaveChangesAsync`（EF 隐式事务，原子）；补 `FailedWrite_ClosePendingHigh_IsAtomic...` 测试；不拆显式事务 | 若未来出现跨多次 SaveChanges 的流程再显式包事务并补回滚测试 |
+| 登录限流/失败锁定/刷新令牌 | Week22 已补按 IP 登录限流（5 次/分钟，429 `rate_limited`，内存单实例）；仍无失败锁定/刷新令牌/服务端吊销 | 多实例/公网部署需分布式限流 + 可信代理头；刷新令牌按需评估 |
 | 工作台登录态在 `sessionStorage` | 本地演示可接受；页面已说明 | 生产需考虑 HttpOnly Cookie/CSRF/XSS |
 | 部门/权限为文本近似 | `mnt_Department` + 服务层范围 | 云端可映射 Business Unit/安全角色 |
 | 附件/归档/通知 | 原型未包含附件；通知/归档待租户或本地化 | Week20 已提供 CSV 导出用于外部归档；附件/通知仍待租户或 Week22+ 评估；M365 作为 Stretch |
@@ -176,15 +178,24 @@
 | PAD 实时导出已接通，但 PAD 为桌面 GUI 流 | Week21 `TicketDailyReport` / `HighPriorityOpenTickets_Live` 读 `exports\opsdesk-tickets.csv`；`verify-pad-live.ps1` 自动验收；日期/输出名仍硬编码 2026-12-13 | 不放入 CI、不由脚本自动触发；每天运行需将日期/文件名改为变量；数据可复现依赖全新 DB 种子 |
 | KPI 自动化仅日报与 High 清单 | 实时导出已支持 createdAt/closedAt/status/priority/department；审批等待/重审次数列尚未导出 | Week22+ 按需扩展导出列或聚合接口 |
 | 导出仅 Admin | 本周按要求限制 Admin；Engineer 本部门导出未开 | 视 PAD 需求评估 Engineer 本部门范围导出 |
-| OpenAPI/Scalar 映射在本地常开 | 本地/演示用，未做生产环境开关与鉴权 | 生产化时按环境开关；Week22 工程化评估 |
+| 生产账号引导未实现 | Week22 Production 默认不写演示种子（避免 `admin/Admin#123` 上线）；开启种子仅本地 compose/脚本并注明仅演示 | 尚无正式 Bootstrap 管理员/CLI；生产需受控初始化方式 |
+| Docker 容器未本机实跑 | 本机无 Docker CLI；`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml` 已就绪，CI `OpsDesk Docker Build/Smoke` 验证非 root/healthy/登录导出/OpenAPI/重启持久化 | 在具备 Docker 的机器可按 [opsdesk-ops.md](opsdesk-ops.md) 复跑 |
+| OpenAPI/Scalar 生产默认关闭 | Week22 `OpenApi__Enabled` 开关已落地（Production 默认 404，显式 true 才映射）；仍为本地/演示用途、无鉴权/OAuth 登录流 | 生产不开启；如需开放需加鉴权与网络边界 |
 | PL-900 自测与演示视频 | 后置 | 最终阶段视岗位需要处理 |
 
-## 10. 下一迭代建议（Week22）
+## 10. 下一迭代建议（Week23）
 
-1. 工程化收口：Docker/Compose 一键起 OpsDesk、健康检查、种子/重置脚本、显式事务/回滚测试。
-2. 安全边界：OpenAPI/Scalar 环境开关评估、登录限流/失败锁定、刷新令牌评估。
-3. 导出/校验增强：可选把导出脚本参数化（status/priority/department）供 PAD 按需使用；审批等待时长等列扩展。
-4. 作品化（Week23）：作品文档、5–8 分钟演示视频与面试叙事；PL-900 自测按岗位需要处理。
+1. 作品化：作品文档/架构图与 5–8 分钟演示视频（一页纸、演示脚本、面试叙事）。
+2. 可选扩展：导出脚本参数化（status/priority/department）、审批等待时长等列、生产账号 Bootstrap 评估。
+3. 复盘/面试：用 OpsDesk 核心闭环（登录→工作台→导出→PAD→对账→容器与安全边界）串讲技术亮点与取舍；PL-900 自测按岗位需要处理。
+
+### Week22 变更记录（2026-12-16）
+
+- 安全默认值：`Seed__DemoUsers`（Development 默认 true，Production 默认 false）与 `OpenApi__Enabled`（Development 默认 true，Production 默认 false）；Production 默认不写演示账号、`/openapi/v1.json` 与 `/scalar/v1` 404；本地 compose / `run-local-demo.ps1` 显式开启并注明仅本地演示。
+- 登录限流：`POST /api/auth/login` 按 IP 固定窗口 5 次/分钟，超限 429 ProblemDetails `rate_limited`（仅登录端点；内存单实例）。
+- 事务边界：审计全部写操作均为单次 `SaveChangesAsync`（EF 隐式事务），不拆显式事务；补失败原子性测试（关闭 Pending High 409 后版本/状态/历史/审批不变）。
+- 容器化：`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、SQLite 数据卷 `opsdesk-data`、`JWT_SIGNING_KEY` 必填、本地 compose 显式开演示开关）；新增 CI `OpsDesk Docker Build / Smoke` job（含重启后数据持久化校验）。
+- 测试：OpsDesk 95 → **103**（`OpsHardeningTests` 8 个：种子/OpenAPI 开关 6、限流 1、原子性 1）；全解决方案 **219**；`run-local-demo.ps1` 与 `verify-pad-live.ps1` 仍 PASS；新增 `docs/opsdesk-ops.md`。
 
 ### Week21 变更记录（2026-12-16）
 

@@ -99,6 +99,91 @@ jobs:
         working-directory: .
         run: ./scripts/build-teams-package.ps1
 
+  opsdesk-docker:
+    name: OpsDesk Docker Build / Smoke
+    runs-on: ubuntu-latest
+    env:
+      JWT_SIGNING_KEY: ci-opsdesk-smoke-signing-key-0123456789-0123456789
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Validate compose file
+        run: docker compose -f docker-compose.opsdesk.yml config --quiet
+
+      - name: Build image
+        run: docker compose -f docker-compose.opsdesk.yml build
+
+      - name: Verify non-root runtime user
+        run: |
+          uid=$(docker run --rm --entrypoint id opsdesk-api:local -u)
+          echo "container uid: $uid"
+          test "$uid" != "0"
+
+      - name: Start container and wait for healthy
+        run: |
+          docker compose -f docker-compose.opsdesk.yml up -d --no-build
+          for i in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' opsdesk-api)
+            echo "health: $status"
+            if [ "$status" = "healthy" ]; then
+              break
+            fi
+            if [ "$status" = "unhealthy" ]; then
+              docker compose -f docker-compose.opsdesk.yml logs --no-color
+              exit 1
+            fi
+            sleep 2
+          done
+
+          test "$(docker inspect --format '{{.State.Health.Status}}' opsdesk-api)" = "healthy"
+          curl -fsS http://localhost:18090/health
+          curl -fsS http://localhost:18090/demo.html > /dev/null
+
+      - name: Login + export + OpenAPI smoke
+        run: |
+          TOKEN=$(curl -fsS -X POST http://localhost:18090/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"Admin#123"}' \
+            | python3 -c 'import sys,json; print(json.load(sys.stdin)["accessToken"])')
+          curl -fsS -H "Authorization: Bearer $TOKEN" \
+            http://localhost:18090/api/exports/tickets.csv -o /tmp/opsdesk-tickets.csv
+          grep -q 'ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired' /tmp/opsdesk-tickets.csv
+          test "$(python3 -c 'import csv; print(sum(1 for _ in open("/tmp/opsdesk-tickets.csv", encoding="utf-8-sig")) - 1)')" -eq 8
+          curl -fsS http://localhost:18090/openapi/v1.json > /dev/null
+          curl -fsS http://localhost:18090/scalar/v1 > /dev/null
+
+      - name: Restart container and verify SQLite volume persistence
+        run: |
+          docker compose -f docker-compose.opsdesk.yml restart opsdesk
+          for i in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' opsdesk-api)
+            echo "health after restart: $status"
+            if [ "$status" = "healthy" ]; then
+              break
+            fi
+            sleep 2
+          done
+
+          test "$(docker inspect --format '{{.State.Health.Status}}' opsdesk-api)" = "healthy"
+          TOKEN=$(curl -fsS -X POST http://localhost:18090/api/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"admin","password":"Admin#123"}' \
+            | python3 -c 'import sys,json; print(json.load(sys.stdin)["accessToken"])')
+          COUNT=$(curl -fsS -H "Authorization: Bearer $TOKEN" http://localhost:18090/api/tickets \
+            | python3 -c 'import sys,json; print(len(json.load(sys.stdin)))')
+          echo "tickets after restart: $COUNT"
+          test "$COUNT" -eq 8
+
+      - name: Container logs on failure
+        if: failure()
+        run: docker compose -f docker-compose.opsdesk.yml logs --no-color
+
+      - name: Stop container
+        if: always()
+        run: docker compose -f docker-compose.opsdesk.yml down -v
+
   docker:
     name: Docker Build / Health Smoke
     runs-on: ubuntu-latest

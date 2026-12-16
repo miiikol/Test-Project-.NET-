@@ -1,0 +1,128 @@
+# OpsDesk 运维与安全边界（Week22）
+
+- 日期：2026-12-16
+- 范围：本地运行 vs Docker 容器、环境变量与默认开关、数据卷/备份/重置、登录限流、事务边界、安全边界
+- 关联：[README](../README.md)、[dataverse-prototype.md](dataverse-prototype.md)、[business-analysis.md](business-analysis.md)、[opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)
+
+## 1. 本地运行 vs Docker
+
+| 方式 | 环境（ASPNETCORE_ENVIRONMENT） | 演示种子 `Seed__DemoUsers` | 文档 `OpenApi__Enabled` | 用途 |
+| --- | --- | --- | --- | --- |
+| `dotnet run --project src/OpsDesk.Api --launch-profile http` | Development | 默认 **true**（未显式配置时） | 默认 **true** | 本地开发；`/openapi/v1.json`、`/scalar/v1` 可访问 |
+| `scripts/run-local-demo.ps1` | 直接运行 DLL，默认 Production | 脚本显式设 `Seed__DemoUsers=true` | 脚本显式设 `OpenApi__Enabled=true` | 一键演示（全新临时 SQLite + 随机 JWT 密钥 + 导出）；脚本退出恢复环境变量 |
+| `docker-compose.opsdesk.yml` | Production（compose 显式） | compose 显式 `Seed__DemoUsers: "true"`（**仅本地演示**） | compose 显式 `OpenApi__Enabled: "true"`（**仅本地演示**） | 本地容器化演示 |
+| 直接部署二进制/镜像且不设开关 | Production | 默认 **false**（不写任何演示账号） | 默认 **false**（不映射 `/openapi/v1.json`、`/scalar/v1`） | 安全默认：不会自动创建 `admin/Admin#123`，不暴露接口文档 |
+
+> 开关值也可用 appsettings/命令行提供；环境变量使用双下划线（`Seed__DemoUsers`、`OpenApi__Enabled`）。
+> 注意：Production 且未显式开启种子时，数据库迁移后**没有任何用户**；当前没有内置管理员引导流程（见 §6 边界）。
+
+## 2. Docker 容器化
+
+文件：
+- `Dockerfile.opsdesk`：多阶段构建（`sdk:10.0` → `aspnet:10.0`），发布 `OpsDesk.Api`（含 `wwwroot/demo.html`），内置 `app` 非 root 用户（UID 1654），安装 `curl` 供 healthcheck，监听 8080，`HEALTHCHECK` 请求 `/health`。
+- `docker-compose.opsdesk.yml`：服务 `opsdesk` / 容器 `opsdesk-api`，映射 `18090:8080`，命名卷 `opsdesk-data:/app/data`，SQLite 文件 `/app/data/opsdesk.db`；`Jwt__SigningKey` 必须由环境变量 `JWT_SIGNING_KEY` 提供（≥32 字符，无默认值）。
+- 既有 `Dockerfile` 与 `docker-compose.yml`（Maintenance.Api v0）保持不变；两个 compose 使用不同容器名、端口、镜像与卷，互不影响。
+
+### 2.1 启动（PowerShell）
+
+```powershell
+# 至少 32 个字符的随机密钥（不要提交到仓库；生产用密钥管理）
+$env:JWT_SIGNING_KEY = -join ((1..48) | ForEach-Object { '{0:x}' -f (Get-Random -Max 16) })
+docker compose -f docker-compose.opsdesk.yml up -d --build
+docker compose -f docker-compose.opsdesk.yml ps   # 等待 opsdesk-api 显示 healthy
+```
+
+- 工作台：`http://localhost:18090/demo.html`（`admin / Admin#123`，仅本地演示种子）
+- 健康检查：`http://localhost:18090/health`（匿名）
+- OpenAPI/Scalar：`http://localhost:18090/openapi/v1.json`、`http://localhost:18090/scalar/v1`（compose 本地显式开启；生产默认关闭）
+- 登录 + 导出（Bearer）：
+
+```powershell
+$token = (Invoke-RestMethod -Method Post -Uri http://localhost:18090/api/auth/login -ContentType 'application/json' `
+  -Body '{"username":"admin","password":"Admin#123"}').accessToken
+Invoke-WebRequest -Uri http://localhost:18090/api/exports/tickets.csv -Headers @{ Authorization = "Bearer $token" } -OutFile exports\opsdesk-tickets-container.csv
+```
+
+### 2.2 数据卷、持久化与重置
+
+- SQLite 文件位于命名卷 `opsdesk-data` 的 `/app/data/opsdesk.db`；`docker compose restart` 或重建容器后数据仍在（卷首次挂载继承 `app` 属主，允许非 root 写）。
+- 备份（任选其一）：
+  - `docker cp opsdesk-api:/app/data/opsdesk.db .\backup\opsdesk-<date>.db`
+  - `docker run --rm -v opsdesk-data:/data -v ${PWD}:/backup alpine tar czf /backup/opsdesk-data-<date>.tgz -C /data .`
+- 重置（**清空数据**，下次启动因 compose 开启种子会重新写入 8 条演示数据）：
+
+```powershell
+docker compose -f docker-compose.opsdesk.yml down -v
+docker compose -f docker-compose.opsdesk.yml up -d --build
+```
+
+- 停止但保留数据：`docker compose -f docker-compose.opsdesk.yml down`（不带 `-v`）。
+- 本地非容器方式（`dotnet run` / `run-local-demo.ps1`）不写仓库：`run-local-demo` 每次用 `%TEMP%\opsdesk-demo-*.db` 临时库，退出即清理进程；手动运行默认库为 `src/OpsDesk.Api` 工作目录下 `opsdesk.db`。
+
+## 3. 环境变量
+
+| 变量 / 配置键 | 说明 | 默认 / 约束 |
+| --- | --- | --- |
+| `ASPNETCORE_ENVIRONMENT` | 运行环境 | compose 用 `Production`（仍显式开演示开关）；`launchSettings` 为 `Development` |
+| `ASPNETCORE_URLS` | 监听地址 | 容器内 `http://+:8080`；compose 映射 18090 |
+| `ConnectionStrings__Default` | SQLite 连接串 | 本地默认 `Data Source=opsdesk.db`；compose `Data Source=/app/data/opsdesk.db` |
+| `Jwt__Issuer` / `Jwt__Audience` / `Jwt__ExpiryMinutes` | JWT 校验参数 | `OpsDesk` / `OpsDesk.Client` / `60`（1–1440） |
+| `Jwt__SigningKey` | JWT HS256 签名密钥 | **必须显式提供且 ≥32 字符**；仅 User Secrets（本地 `dotnet run`）或环境变量；仓库不提交真实密钥 |
+| `JWT_SIGNING_KEY` | compose 变量替换 | 未设置时 compose 直接报错；传入 `Jwt__SigningKey` |
+| `Seed__DemoUsers` | 是否写入 `employee/engineer/admin` 与 8 条种子工单 | Development 默认 true；**Production 默认 false**；仅 `true`（不区分大小写）时写入；本地 compose/脚本显式开启 |
+| `OpenApi__Enabled` | 是否映射 `/openapi/v1.json` 与 `/scalar/v1` | Development 默认 true；**Production 默认 false**；显式 true/false 优先 |
+
+## 4. 安全加固（Week22）
+
+### 4.1 演示种子开关
+
+- 实现：`Program.cs` 读取 `Seed:DemoUsers`（环境变量 `Seed__DemoUsers`），未配置时取 `builder.Environment.IsDevelopment()`；`Database.Migrate()` 始终执行，仅当开关为 true 时调用 `PrototypeSeeder.Seed(db)`（幂等）。
+- 效果：Production 默认不创建演示账号，直接部署不会出现 `admin / Admin#123`；本地 compose 与 `run-local-demo.ps1` 显式开启并在文件/输出中注明“仅本地演示”。
+- 测试：`OpsHardeningTests` 覆盖 Production 默认不种子（登录 401）、Production 显式 true 种子（admin 可见 8 条）、Development 默认种子。
+
+### 4.2 OpenAPI / Scalar 开关
+
+- 实现：`OpenApi:Enabled`（环境变量 `OpenApi__Enabled`），未配置时取 `IsDevelopment()`；仅启用时调用 `app.MapOpenApi()` 与 `app.MapScalarApiReference()`；`/api/*` 仍要求 Bearer，`/health` 匿名。
+- 效果：Production 默认 `/openapi/v1.json` 与 `/scalar/v1` 返回 404；需要本地/演示时显式设 `OpenApi__Enabled=true`（compose 已注明仅本地演示）。
+- 测试：Production 默认 404、Production 显式 true 200（含 `Bearer` securityScheme）、Development 显式 false 404；开发默认 200 由既有 `ExportTests` 覆盖。
+
+### 4.3 登录限流
+
+- 实现：ASP.NET Core 内置 Rate Limiter；`POST /api/auth/login` 使用 `login` 策略，按 `HttpContext.Connection.RemoteIpAddress`（缺失时 `unknown`）分区，固定窗口 **5 次/分钟**，`QueueLimit=0`。超限返回 **429 ProblemDetails**，`extensions.code = "rate_limited"`，若限流租约提供重试信息则带 `Retry-After` 头。仅作用于登录端点，其他 API 不受影响。
+- 效果：正常登录在前 5 次内不受影响；第 6 次（含正确密码）返回 429；窗口到期后自动恢复。
+- 测试：`Login_RateLimit_AllowsFiveRequestsPerMinute_ThenReturns429Problem` 验证 4 次错误密码 401 + 第 5 次正确密码 200 + 第 6/7 次 429 `rate_limited`。
+- 边界：内存计数、按实例独立；未配置可信反向代理头（`UseForwardedHeaders`），代理后所有请求可能视为同一 IP。多实例/公网部署需换成分布式限流并评估可信代理。
+
+### 4.4 事务边界审计（P1）
+
+审计结果：`TicketService` 所有写操作（`CreateAsync`/`UpdateAsync`/`AssignAsync`/`ChangeStatusAsync`/`DecideApprovalAsync`/`ResubmitApprovalAsync`）均为**单次 `SaveChangesAsync`**；`CreateAsync` 的并发重试循环每次尝试也只调用一次 `SaveChangesAsync`，失败时 `ChangeTracker.Clear()` 丢弃本次新增实体后重试。EF Core 对单次 `SaveChanges` 使用隐式事务，因此这些写操作本身是原子的。
+
+- 结论：**不拆成多次保存、不额外包显式事务**（避免为“显式事务”引入不必要的复杂度与嵌套事务问题）；若未来出现跨多次 `SaveChanges` 的流程，再显式包 `BeginTransaction` 并补回滚测试。
+- 测试：`FailedWrite_ClosePendingHigh_IsAtomic_NoPartialHistoryOrVersionChange` 验证关闭 Pending High 工单返回 409 后，工单 `Version`、`Status`、`ClosedAt`、历史数量、审批数量与审批状态均未变化（无部分写入）。
+- 历史波及其他约束：乐观并发版本（`mnt_Version`）与唯一索引/编号重试保持不变。
+
+## 5. 验证记录（2026-12-16）
+
+- 测试：`tests/OpsDesk.Tests` **103/103**（新增 `OpsHardeningTests` 8 个：种子/OpenAPI 开关 6 + 限流 1 + 原子性 1）；全解决方案 **219/219**（Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 + OpsDesk 103）。
+- 本地脚本：`scripts/run-local-demo.ps1` 默认模式（显式注入 `Seed__DemoUsers=true`/`OpenApi__Enabled=true`）退出码 0：`RECONCILE: PASS`、`EXPORT: ... (rows=8, cols=10, bytes=823, bom=true)`、`EXPORT: PASS`、`CLEANUP` 正常；`scripts/verify-pad-live.ps1` 输出 `PAD_LIVE: PASS`。
+- Production 默认开关冒烟（Release DLL、未设置 `Seed__DemoUsers`/`OpenApi__Enabled`）：
+
+```text
+PROD_HEALTH=Healthy
+PROD_LOGIN_HTTP=401
+PROD_OPENAPI_HTTP=404
+PROD_SCALAR_HTTP=404
+```
+
+- Docker：本机未安装 Docker Desktop/CLI，无法在本机执行镜像构建；已新增 CI job **`OpsDesk Docker Build / Smoke`**（`docker compose -f docker-compose.opsdesk.yml config/build`、非 root UID 检查、启动等待 healthy、`/health` 与 `/demo.html`、admin 登录 + CSV 导出 8 行 + `/openapi/v1.json` + `/scalar/v1`、`docker compose restart` 后仍 healthy 且工单仍为 8 条验证卷持久化、失败打印日志、结束 `down -v`）。以该 job 通过作为容器验收证据。
+
+## 6. 已知安全/运维边界
+
+- **无内置生产管理员引导**：Production 关闭种子后数据库无用户；当前需通过受控方式（显式临时开关或运维 SQL/后续 CLI）创建账号，尚未提供正式 Bootstrap 流程。
+- **限流为单实例内存**：见 §4.3；不保护网关/代理层。
+- **JWT**：无刷新令牌/服务端吊销；密钥轮换需重启并重新登录；本地/容器为 HTTP，生产需在反向代理终止 TLS。
+- **SQLite**：单机文件库；不支持多副本并发写/横向扩展；备份见 §2.2。
+- **OpenAPI/Scalar**：即使开启也仅本地/演示用途；Scalar UI 无 OAuth 登录流（手动填 Bearer）。
+- **演示账号口径**：`Seed__DemoUsers=true` 会把 `employee/engineer/admin` 及默认开发口令写入数据库（幂等），**禁止在公网/生产环境开启**；密码哈希为 PBKDF2-HMACSHA256，但口令本身是公开演示口令。
+- **PAD**：桌面 GUI 流仍手动运行，不进入 CI；容器演示不改变 PAD 读取本地 `exports\opsdesk-tickets.csv` 的流程。
+- **Docker 本机未实跑**：本机无 docker 命令；容器构建/健康/持久化以 CI `opsdesk-docker` job 为准（若 CI 环境不满足，需在具备 Docker 的机器复跑 §2 命令）。

@@ -30,6 +30,8 @@ $exitCode = 0
 $oldConn = $env:ConnectionStrings__Default
 $oldUrls = $env:ASPNETCORE_URLS
 $oldJwtKey = $env:Jwt__SigningKey
+$oldSeedDemoUsers = $env:Seed__DemoUsers
+$oldOpenApiEnabled = $env:OpenApi__Enabled
 
 function Test-PortInUse([int]$p) {
     $client = New-Object System.Net.Sockets.TcpClient
@@ -85,6 +87,10 @@ try {
     Write-Output 'STEP 2/5: starting API on a fresh empty database (EF Core Migrate + seed) ...'
     $env:ConnectionStrings__Default = ('Data Source=' + $dbPath)
     $env:ASPNETCORE_URLS = $base
+    # Local demo only: process runs in Production by default (no launchSettings), so explicitly
+    # opt in to demo seed accounts and OpenAPI/Scalar; both stay off by default in Production.
+    $env:Seed__DemoUsers = 'true'
+    $env:OpenApi__Enabled = 'true'
     # Dev-only random JWT signing key for this demo process (never stored in repo).
     $env:Jwt__SigningKey = ([Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'))
     # Working directory = project dir so ASP.NET Core content root resolves wwwroot\demo.html.
@@ -149,6 +155,8 @@ finally {
     $env:ConnectionStrings__Default = $oldConn
     $env:ASPNETCORE_URLS = $oldUrls
     $env:Jwt__SigningKey = $oldJwtKey
+    $env:Seed__DemoUsers = $oldSeedDemoUsers
+    $env:OpenApi__Enabled = $oldOpenApiEnabled
 }
 
 exit $exitCode

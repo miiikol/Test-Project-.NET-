@@ -1,4 +1,4 @@
-# OpsDesk 本地核心 v2.5（.NET 10 + EF Core SQLite）
+# OpsDesk 本地核心 v2.6（.NET 10 + EF Core SQLite）
 
 > 边界：无 M365/Entra 租户，不创建云端 Dataverse 环境；OpsDesk 核心由本地 Dataverse 原型升级而来
 > （Week20 统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`），把
@@ -7,7 +7,8 @@
 > v2.2 补充了**重开 High 必须重新审批、EF Core 迁移、乐观并发（Version）、TicketNumber 并发重试、关闭校验 409 子错误码、PAD 对账进入 dotnet test/CI**；
 > v2.3（Week17）补充了**最小审批工作台 `/demo.html`、一键演示脚本、`/api/users` 范围收窄（P1）与三张工作台截图**；
 > v2.4（Week19 / OpsDesk）补充了**真实 JWT/PBKDF2 登录（EmployeeNo 作登录名）、移除 `X-Demo-User`、工作台登录框（sessionStorage + Bearer）**；
-> v2.5（Week20 / OpsDesk 产品化）补充了**项目/品牌统一改名 `OpsDesk.Api` + `OpsDesk.Tests`、工作台仪表概览/角色说明/导出按钮、OpenAPI/Scalar（Bearer 安全方案）与 CSV 导出接口 `GET /api/exports/tickets.csv`**。
+> v2.5（Week20 / OpsDesk 产品化）补充了**项目/品牌统一改名 `OpsDesk.Api` + `OpsDesk.Tests`、工作台仪表概览/角色说明/导出按钮、OpenAPI/Scalar（Bearer 安全方案）与 CSV 导出接口 `GET /api/exports/tickets.csv`**；
+> v2.6（Week21/Week22 / 运维与安全加固）补充了 **PAD 实时导出脚本与校验（Week21，见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)）、`Seed:DemoUsers` 与 `OpenApi:Enabled` 安全开关（Production 默认关闭）、登录按 IP 限流（5 次/分钟，429 `rate_limited`）、事务边界审计结论（单次 SaveChanges 隐式事务）与 OpsDesk 容器化（`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`，见 [opsdesk-ops.md](opsdesk-ops.md)）**。
 > **不是生产实现，也不是云端 Dataverse 替代品。**
 
 ## 1. 设计摘要
@@ -21,7 +22,8 @@
 - 规则：BR-01 / BR-02 / BR-03 + 字段级权限 + 审批生命周期（Pending / Approved / Rejected / Cancelled）+ BR-04（仅 Admin 可重开；重开 High 必须重新审批）。
 - 并发（v2.2）：`mnt_Ticket.mnt_Version` 乐观并发版本号（每次写操作 +1，EF 以原始版本作为 UPDATE 条件）；`TicketNumber = Max+1` 撞唯一索引或 SQLite 写锁时清理跟踪并重试。
 - 工作台（v2.3/v2.4/v2.5）：`src/OpsDesk.Api/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`；v2.5 增加仪表概览、角色说明与 Admin「导出 CSV」按钮。
-- OpenAPI / Scalar（v2.5）：`AddOpenApi` + `MapOpenApi`（`/openapi/v1.json`）与 `MapScalarApiReference`（`/scalar/v1`），文档声明 `Bearer`（HTTP bearer / JWT）安全方案；本地/演示用常开，`/api/*` 仍要求 Bearer。
+- OpenAPI / Scalar（v2.5，v2.6 加开关）：`AddOpenApi` + `MapOpenApi`（`/openapi/v1.json`）与 `MapScalarApiReference`（`/scalar/v1`），文档声明 `Bearer`（HTTP bearer / JWT）安全方案；**v2.6 起由 `OpenApi:Enabled`（env `OpenApi__Enabled`）控制，Development 默认开启、Production 默认关闭**，仅显式 `true` 时映射；`/api/*` 仍要求 Bearer。
+- 安全开关与限流（v2.6）：`Seed:DemoUsers`（env `Seed__DemoUsers`）控制是否写入演示账号/8 条种子（Development 默认 true，Production 默认 false）；`POST /api/auth/login` 按 IP 固定窗口限流（5 次/分钟，超限 429 ProblemDetails `code=rate_limited` + `Retry-After`）；`scripts/run-local-demo.ps1` 显式开启两项开关（仅本地演示）；详见 [opsdesk-ops.md](opsdesk-ops.md)。
 - CSV 导出（v2.5）：`GET /api/exports/tickets.csv`（仅 Admin；`status`/`priority`/`department` 过滤；固定 10 列表头 + UTF-8 BOM + `Content-Disposition` 附件名），字段 ↔ KPI/PAD 映射见 [business-analysis.md](business-analysis.md) §6.1。
 - 一键演示（v2.3/v2.4）：`scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，登录后完成 PAD 对账）。
 
@@ -328,7 +330,7 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"priority":"Medium"}'
 ```
 
-## 12. 测试与规则映射（95 个测试）
+## 12. 测试与规则映射（103 个测试）
 
 | 测试文件 | 数量 | 覆盖 |
 | --- | --- | --- |
@@ -340,8 +342,24 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
 | `MigrationTests` | 1 | 空库 `MigrateAsync` 建四表、唯一索引（`IX_mnt_User_mnt_EmployeeNo` / `IX_mnt_Ticket_mnt_TicketNumber`）、`mnt_Version` 列、`mnt_PasswordHash` 列、外键删除行为（RESTRICT / SET NULL），且迁移后可写入种子（3 用户/8 工单/3 审批，用户哈希以 `PBKDF2$` 开头） |
 | `ReliabilityTests` | 9 | v2.2 重开策略（High 重开新建 Pending 并拦截关闭、旧审批保留审计、审批后可关闭；Medium 直接关闭；High 重开 InProgress 无负责人被 BR-02 拒）；乐观并发（过期 version 409 不覆盖、两个 DbContext 并发更新一个成功一个并发异常）；并发创建（4 并发不重复编号）；关闭 409 细分（pending/rejected/missing） |
 | `PadCsvConsistencyTests` | 1 | PAD Excel 流输出 CSV（`#1/#5/#7`）与 admin 调 API `High + 未闭环` 结果一致，随 `dotnet test` / CI 自动执行 |
+| `OpsHardeningTests` | 8 | Week22 新增：Production 默认不写演示账号（admin 登录 401 `invalid_credentials`）；`Seed:DemoUsers=true` 时写入并可登录见 8 条；Development 默认种子；Production 默认 `/openapi/v1.json` 与 `/scalar/v1` 均 404 且 `/health` 仍 200；`OpenApi:Enabled=true` 时文档 200 含 `OpsDesk API`/`securitySchemes`、Scalar 200；Development 下 `OpenApi:Enabled=false` 关闭；登录限流 5 次/分钟后第 6 次 429 ProblemDetails `rate_limited` + `Retry-After`；关闭 Pending High 失败后 Version/Status/ClosedAt/History/Approval 均未变（单次 SaveChanges 原子性） |
 
 ## 13. 本机冒烟记录
+
+### Week22（2026-12-16，v2.6 / 运维与安全加固）
+
+- 测试：`tests/OpsDesk.Tests` **103/103**（新增 `OpsHardeningTests` 8 个）；全解决方案 **219/219**（Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 + OpsDesk 103）。
+- `run-local-demo.ps1`（显式设置 `Seed__DemoUsers=true`、`OpenApi__Enabled=true`，退出码 0）：`RECONCILE: PASS`、`EXPORT: ... (rows=8, cols=10, bytes=823, bom=true)`、`EXPORT_OK`、`CLEANUP` 正常；`verify-pad-live.ps1` 仍 `PAD_LIVE: PASS`。
+- Production 默认开关冒烟（`ASPNETCORE_ENVIRONMENT=Production`、不设 `Seed__DemoUsers`/`OpenApi__Enabled`）：
+
+```text
+PROD_HEALTH=Healthy
+PROD_LOGIN_HTTP=401
+PROD_OPENAPI_HTTP=404
+PROD_SCALAR_HTTP=404
+```
+
+- 容器：本机未安装 Docker，`Dockerfile.opsdesk` 多阶段构建（非 root `app` UID 1654、curl healthcheck、`/app/data` 数据卷、JWT 仅环境变量）与 `docker-compose.opsdesk.yml` 的 build/healthy/登录导出/重启持久化由 CI 新增 job `OpsDesk Docker Build / Smoke` 验证（不影响既有 Maintenance Docker job）。详见 [opsdesk-ops.md](opsdesk-ops.md) §5。
 
 ### Week21（2026-12-16，PAD 实时导出闭环）
 

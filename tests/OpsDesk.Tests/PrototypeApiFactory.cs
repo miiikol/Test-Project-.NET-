@@ -13,16 +13,33 @@ internal sealed class PrototypeApiFactory : WebApplicationFactory<Program>
     internal const string TestSigningKey = "opsdesk-test-signing-key-2026-12-16-at-least-32-chars";
 
     private readonly string _dbPath =
-        Path.Combine(Path.GetTempPath(), $"dataverse-prototype-test-{Guid.NewGuid():N}.db");
+        Path.Combine(Path.GetTempPath(), $"opsdesk-test-{Guid.NewGuid():N}.db");
+    private readonly string _environment;
+    private readonly IReadOnlyDictionary<string, string?> _settings;
+
+    internal PrototypeApiFactory(
+        string environment = "Development",
+        IReadOnlyDictionary<string, string?>? settings = null)
+    {
+        _environment = environment;
+        _settings = settings ?? new Dictionary<string, string?>();
+    }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
-        builder.UseEnvironment("Development");
+        builder.UseEnvironment(_environment);
         builder.UseSetting("ConnectionStrings:Default", $"Data Source={_dbPath}");
         // 测试专用签名密钥（非真实密钥），满足 JwtOptions >= 32 字符校验。
         builder.UseSetting("Jwt:SigningKey", TestSigningKey);
         builder.UseSetting("Jwt:Issuer", TestIssuer);
         builder.UseSetting("Jwt:Audience", TestAudience);
+        foreach (var (key, value) in _settings)
+        {
+            if (value is not null)
+            {
+                builder.UseSetting(key, value);
+            }
+        }
     }
 
     protected override void Dispose(bool disposing)

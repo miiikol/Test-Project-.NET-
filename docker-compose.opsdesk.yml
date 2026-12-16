@@ -1,0 +1,42 @@
+# OpsDesk 本地演示 compose（与既有 docker-compose.yml / Maintenance.Api 互不影响）
+# 用法：
+#   $env:JWT_SIGNING_KEY = "<至少 32 个字符的随机密钥>"
+#   docker compose -f docker-compose.opsdesk.yml up -d --build
+#   浏览器打开 http://localhost:18090/demo.html ，用 admin / Admin#123 登录
+# 说明：本文件显式开启 Seed__DemoUsers 与 OpenApi__Enabled，仅用于本地演示；
+#       Production 默认不写演示种子、不暴露 OpenAPI/Scalar（见 docs/opsdesk-ops.md）。
+services:
+  opsdesk:
+    build:
+      context: .
+      dockerfile: Dockerfile.opsdesk
+    image: opsdesk-api:local
+    container_name: opsdesk-api
+    ports:
+      - "18090:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: http://+:8080
+      # 仅本地演示：显式写入演示账号与 8 条种子工单；生产默认关闭，不要在公网环境开启。
+      Seed__DemoUsers: "true"
+      # 仅本地演示：显式暴露 /openapi/v1.json 与 /scalar/v1；生产默认关闭。
+      OpenApi__Enabled: "true"
+      # SQLite 文件放在数据卷 /app/data 下，容器重建/重启后数据仍在。
+      ConnectionStrings__Default: "Data Source=/app/data/opsdesk.db"
+      Jwt__Issuer: OpsDesk
+      Jwt__Audience: OpsDesk.Client
+      Jwt__ExpiryMinutes: "60"
+      # 必须显式提供（至少 32 个字符），不存在任何默认密钥。
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?JWT_SIGNING_KEY 未设置：请提供至少 32 个字符的随机密钥}
+    volumes:
+      - opsdesk-data:/app/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 20s
+    restart: unless-stopped
+
+volumes:
+  opsdesk-data:
