@@ -103,7 +103,8 @@ docker compose -f docker-compose.opsdesk.yml up -d --build
 
 ## 5. 验证记录（2026-12-16）
 
-- Week23 更新：`tests/OpsDesk.Tests` **104/104**（新增 `ApiTests.AppRoute_RedirectsToTrailingSlashForStaticShell`）、全解决方案 **220/220**；`apps/opsdesk-web` `npm run build` 通过；`scripts/run-web-e2e.ps1` 输出 `WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`（含 409、审批、关闭、重开、CSV 导出、审批队列、390px、角色只读）；`/app` → 302 `/app/`、`/app/` 200、`/demo.html` 200。CI 新增 `opsdesk-web` job（`npm ci` + `npm run build` + artifact），`opsdesk-docker` 增加的 `/app/` 冒烟 `curl -fsS http://localhost:18090/app/ | grep -q '<div id="root">'` 由 CI 验证（本机无 Docker）。详见 [opsdesk-web.md](opsdesk-web.md)。
+- Week24 更新：`scripts/run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动构建前端、STEP 4/6 校验 `/demo.html` 与 `/app/` 200，支持 `-SkipWebBuild`），删除本机 `wwwroot/app` 产物后回归 PASS（`APP: .../app/ -> HTTP 200 (root div)`、`RECONCILE: PASS`、`EXPORT: PASS`）；`tests/OpsDesk.Tests` **104/104**、全解决方案 **220/220** 保持；`verify-pad-live.ps1` → `PAD_LIVE: PASS`；新增架构文档、ADR 0002–0004、演示脚本/视频、面试指南，但容器流程与安全默认值未变。详见 [architecture.md](architecture.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)。
+- Week23 基线：`tests/OpsDesk.Tests` **104/104**（新增 `ApiTests.AppRoute_RedirectsToTrailingSlashForStaticShell`）、全解决方案 **220/220**；`apps/opsdesk-web` `npm run build` 通过；`scripts/run-web-e2e.ps1` 输出 `WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`（含 409、审批、关闭、重开、CSV 导出、审批队列、390px、角色只读）；`/app` → 302 `/app/`、`/app/` 200、`/demo.html` 200。CI 新增 `opsdesk-web` job（`npm ci` + `npm run build` + artifact），`opsdesk-docker` 增加的 `/app/` 冒烟 `curl -fsS http://localhost:18090/app/ | grep -q '<div id="root">'` 由 CI 验证（本机无 Docker）。详见 [opsdesk-web.md](opsdesk-web.md)。
 - Week22 基线：`tests/OpsDesk.Tests` **103/103**（新增 `OpsHardeningTests` 8 个：种子/OpenAPI 开关 6 + 限流 1 + 原子性 1）；全解决方案 **219/219**（Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 + OpsDesk 103）。
 - 本地脚本：`scripts/run-local-demo.ps1` 默认模式（显式注入 `Seed__DemoUsers=true`/`OpenApi__Enabled=true`）退出码 0：`RECONCILE: PASS`、`EXPORT: ... (rows=8, cols=10, bytes=823, bom=true)`、`EXPORT: PASS`、`CLEANUP` 正常；`scripts/verify-pad-live.ps1` 输出 `PAD_LIVE: PASS`。
 - Production 默认开关冒烟（Release DLL、未设置 `Seed__DemoUsers`/`OpenApi__Enabled`）：
@@ -127,4 +128,4 @@ PROD_SCALAR_HTTP=404
 - **演示账号口径**：`Seed__DemoUsers=true` 会把 `employee/engineer/admin` 及默认开发口令写入数据库（幂等），**禁止在公网/生产环境开启**；密码哈希为 PBKDF2-HMACSHA256，但口令本身是公开演示口令。
 - **PAD**：桌面 GUI 流仍手动运行，不进入 CI；容器演示不改变 PAD 读取本地 `exports\opsdesk-tickets.csv` 的流程。
 - **Docker 本机未实跑**：本机无 docker 命令；容器构建/健康/持久化以 CI `opsdesk-docker` job 为准（若 CI 环境不满足，需在具备 Docker 的机器复跑 §2 命令）。
-- **新版前端构建产物不入库**：`src/OpsDesk.Api/wwwroot/app/` 被 `.gitignore` 忽略，本地运行 API 前需在 `apps/opsdesk-web` 执行 `npm run build`（或直接用 `scripts/run-web-e2e.ps1`）；未构建时 `/app/` 404，`/demo.html` 仍可用。容器内由 Node 阶段自动重建，无需本机构建。
+- **新版前端构建产物不入库**：`src/OpsDesk.Api/wwwroot/app/` 被 `.gitignore` 忽略；`scripts/run-local-demo.ps1` 的 STEP 1/6 会自动 `npm ci` + `npm run build` 并在 STEP 4/6 校验 `/app/` 200，干净克隆直接用一条命令即可看到新版前端（`-SkipWebBuild` 可跳过构建走 `/demo.html` 保底）；仅手动 `dotnet run` 前需在 `apps/opsdesk-web` 执行 `npm run build`。容器内由 Node 阶段自动重建，无需本机构建。

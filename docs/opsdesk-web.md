@@ -48,7 +48,12 @@ apps/opsdesk-web/
 ### 2.1 本地开发（Vite 代理）
 
 ```powershell
-# 终端 1：启动 API（默认 18090，需 Jwt__SigningKey 或使用 run-local-demo.ps1 -KeepRunning）
+# 方式 A（推荐）：一键构建前端 + 启动 API（STEP 1/6 自动 npm ci/run build，STEP 4/6 校验 /app/ 200）
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -KeepRunning
+# 浏览器打开 http://127.0.0.1:18090/app/
+
+# 方式 B：开发模式（热更新）
+# 终端 1：启动 API（默认 18090，需 Jwt__SigningKey）
 dotnet run --project src/OpsDesk.Api --launch-profile http
 
 # 终端 2：启动前端开发服务器（5174，/api 与 /health 代理到 http://127.0.0.1:18090）
@@ -167,12 +172,12 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 - `npm run build`（`apps/opsdesk-web`）：通过；产物 `index.html` 0.51 kB、CSS 22.01 kB、JS 604.75 kB（Vite 提示 >500 kB 未拆包，见 §10）。
 - `scripts/run-web-e2e.ps1 -ScreenshotDir docs\images`：退出码 0，`WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`，10 张截图全部有内容并逐张核验。
 - `dotnet test DotNetM365Learning.sln -c Release`：**220/220**（OpsDesk **104/104**，新增 `ApiTests.AppRoute_RedirectsToTrailingSlashForStaticShell`；Maintenance.Api 70 + GraphDemo 12 + TicketBot 34）。
-- `scripts/run-local-demo.ps1`：`RECONCILE: PASS`、`EXPORT: PASS`；`scripts/verify-pad-live.ps1`：`PAD_LIVE: PASS`（PAD 链路不受影响）。
+- `scripts/run-local-demo.ps1`（Week24 起 6 步；STEP 1/6 自动构建前端、STEP 4/6 同时校验 `/demo.html` 与 `/app/` 200）：`APP: .../app/ -> HTTP 200 (root div)`、`RECONCILE: PASS`、`EXPORT: PASS`、`WEB_APP: .../app/`；`scripts/verify-pad-live.ps1`：`PAD_LIVE: PASS`（PAD 链路不受影响）。
 - 容器：本机无 Docker，`Dockerfile.opsdesk` 新阶段与 `/app/` 冒烟以 CI `opsdesk-web` 与 `opsdesk-docker` job 结果为准。
 
 ## 10. 已知边界与后续
 
-- **前端产物不入库**：`src/OpsDesk.Api/wwwroot/app/` 被 `.gitignore` 忽略；本地运行 API 前需先在 `apps/opsdesk-web` 执行 `npm run build`（`scripts/run-web-e2e.ps1` 会自动构建；`run-local-demo.ps1` 不构建前端，未构建时 `/app/` 404，可用 `/demo.html` 保底）。
+- **前端产物不入库**：`src/OpsDesk.Api/wwwroot/app/` 被 `.gitignore` 忽略；`scripts/run-local-demo.ps1` 的 STEP 1/6 会自动 `npm ci`（缺 `node_modules` 时）+ `npm run build` 并在 STEP 4/6 校验 `/app/` 200（干净克隆直接可用）；`scripts/run-web-e2e.ps1` 也会自动构建；仅手动 `dotnet run` 时需要先执行 `npm run build`（Docker 镜像内由 Node 阶段重建）。无 Node 环境或想跳过构建时，`run-local-demo.ps1 -SkipWebBuild` 仍可使用 `/demo.html` 保底。
 - **JS 单包约 605 kB（gzip 168 kB）**：暂未做路由级代码分割；如需要可后续按页面动态 import。
 - **Hash 路由**：无 History API 深链，刷新/直接访问 URL 片段即可定位；无需后端改路由。
 - **浏览器 E2E 依赖本机 Edge**（`msedge` 通道），未进入 CI job；CI 仅验证前端构建与容器 `/app/` 静态壳。

@@ -1,4 +1,4 @@
-# OpsDesk 本地核心 v2.7（.NET 10 + EF Core SQLite + React Web 前端）
+# OpsDesk 本地核心 v2.8（.NET 10 + EF Core SQLite + React Web 前端，作品化收口）
 
 > 边界：无 M365/Entra 租户，不创建云端 Dataverse 环境；OpsDesk 核心由本地 Dataverse 原型升级而来
 > （Week20 统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`），把
@@ -10,6 +10,7 @@
 > v2.5（Week20 / OpsDesk 产品化）补充了**项目/品牌统一改名 `OpsDesk.Api` + `OpsDesk.Tests`、工作台仪表概览/角色说明/导出按钮、OpenAPI/Scalar（Bearer 安全方案）与 CSV 导出接口 `GET /api/exports/tickets.csv`**；
 > v2.6（Week21/Week22 / 运维与安全加固）补充了 **PAD 实时导出脚本与校验（Week21，见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)）、`Seed:DemoUsers` 与 `OpenApi:Enabled` 安全开关（Production 默认关闭）、登录按 IP 限流（5 次/分钟，429 `rate_limited`）、事务边界审计结论（单次 SaveChanges 隐式事务）与 OpsDesk 容器化（`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`，见 [opsdesk-ops.md](opsdesk-ops.md)）**。
 > v2.7（Week23 / 新版 Web 前端）补充了 **`apps/opsdesk-web`（React 19 + TypeScript + Vite 8 + Fluent UI 9）构建产物由 API 同源托管在 `/app/`（hash 路由、`/app` → `/app/` 精确重定向、保留 `/demo.html` 保底），见 [opsdesk-web.md](opsdesk-web.md)**。
+> v2.8（Week24 / 作品化收口）补充了 **`run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动构建前端并校验 `/app/` 200，修复干净克隆体验）；新增架构文档、ADR 0002–0004、演示脚本与视频、面试指南与简历 bullet**（[architecture.md](architecture.md)、[ADR](adr/0001-core-backend.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)、[interview-guide.md](interview-guide.md)）。
 > **不是生产实现，也不是云端 Dataverse 替代品。**
 
 ## 1. 设计摘要
@@ -182,48 +183,53 @@ ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,app
 | ![409 approval_pending](images/demo-workbench-409-approval-pending.png) | 直接关闭 `#1` → 红色结果区显示 `409 approval_pending` |
 | ![关闭成功](images/demo-workbench-closed.png) | 审批通过后再关闭 → `HTTP 200 关闭工单成功`，状态 `Closed` |
 
-## 8. 一键演示脚本 `scripts/run-local-demo.ps1`（v2.3/v2.4/Week21）
+## 8. 一键演示脚本 `scripts/run-local-demo.ps1`（v2.3/v2.4/Week21；Week24 起 6 步）
 
-一条命令完成 5 步：构建核心 → 用全新空 SQLite 库启动 API（`Database.Migrate()` + 幂等种子，自动生成仅本次进程使用的随机 `Jwt__SigningKey`）→ `/health` + 检查 `/demo.html` HTTP 200 → 以 admin 登录 JWT 后运行 PAD ↔ API 对账脚本并断言 `1,5,7` PASS → **admin 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`）** → 打印工作台与 PAD 下一步提示；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留：
+一条命令完成 6 步：**自动构建新版前端（`apps\opsdesk-web`；缺 `node_modules` 时先 `npm ci`）** → 构建核心 → 用全新空 SQLite 库启动 API（`Database.Migrate()` + 幂等种子，自动生成仅本次进程使用的随机 `Jwt__SigningKey`）→ `/health` + 检查 `/demo.html` 与 `/app/` 均 HTTP 200（`/app/` 含 `<div id="root">`）→ 以 admin 登录 JWT 后运行 PAD ↔ API 对账脚本并断言 `1,5,7` PASS → **admin 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`）** → 打印 `WEB_APP` / `WORKBENCH` 与 PAD 下一步提示；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留：
 
 ```powershell
 # 默认：演示完成后自动停止 API 进程（退出码 0=成功，1=失败）
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 
-# 保留 API 继续运行（用于手工打开工作台/截图），脚本会打印 PID 与停止命令
+# 保留 API 继续运行（用于手工打开新版前端/截图），脚本会打印 PID 与停止命令
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
-# 可选参数：端口 / 构建配置
+# 可选参数：端口 / 构建配置 / 跳过前端构建（无 Node 环境时走 /demo.html 保底）
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -Port 18090 -Configuration Release
+powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning -SkipWebBuild
 ```
 
-实测输出（Week21 默认模式，退出码 0；含 STEP 5 实时导出；PAD 两条流随后在桌面控制台手动运行）：
+实测输出（Week24 默认模式，退出码 0；含 STEP 1/6 前端构建与 STEP 4/6 `/app/` 校验；PAD 两条流随后在桌面控制台手动运行）：
 
 ```text
-STEP 1/5: building OpsDesk.Api ...
-STEP 2/5: starting API on a fresh empty database (EF Core Migrate + seed) ...
+STEP 1/6: building new web frontend (apps\opsdesk-web) ...
+> opsdesk-web@0.1.0 build
+> tsc -b && vite build
+✓ 2159 modules transformed.
+✓ built in 667ms
+STEP 2/6: building OpsDesk.Api ...
+STEP 3/6: starting API on a fresh empty database (EF Core Migrate + seed) ...
 HEALTH: http://127.0.0.1:18090/health -> Healthy
-DB: C:\Users\LENOVO~1\AppData\Local\Temp\opsdesk-demo-a554717822b44e3c8dcf3e351d6b5022.db
-STEP 3/5: checking /demo.html ...
+DB: C:\Users\LENOVO~1\AppData\Local\Temp\opsdesk-demo-489098e10e8d4b278ff6c6a0d579bd2a.db
+STEP 4/6: checking /demo.html and /app/ ...
 PAGE: http://127.0.0.1:18090/demo.html -> HTTP 200
-STEP 4/5: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...
-CSV ids: 1,5,7
-API ids: 1,5,7
+APP: http://127.0.0.1:18090/app/ -> HTTP 200 (root div)
+STEP 5/6: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...
 PASS: PAD CSV and API High+unclosed match expected 1,5,7
 RECONCILE: PASS
-STEP 5/5: exporting live tickets via JWT (/api/exports/tickets.csv) ...
-LOGIN: admin -> Bearer JWT (expires 2026-12-16T13:20:50.9916897Z)
+STEP 6/6: exporting live tickets via JWT (/api/exports/tickets.csv) ...
 EXPORT: D:\work\dotnet-m365-learning\exports\opsdesk-tickets.csv (rows=8, cols=10, bytes=823, bom=true)
 HEADER: ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired
 EXPORT_OK
 EXPORT: PASS
 PAD_NEXT: run TicketDailyReport and HighPriorityOpenTickets_Live in Power Automate Desktop (they read ...\exports\opsdesk-tickets.csv), then run: powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1
 NOTE: PAD desktop flows are manual GUI steps; this script never triggers PAD. Data is deterministic only on a fresh DB/seed.
+WEB_APP: http://127.0.0.1:18090/app/
 WORKBENCH: http://127.0.0.1:18090/demo.html
-CLEANUP: API process stopped (PID=21864)
+CLEANUP: API process stopped (PID=17520)
 ```
 
-`-KeepRunning` 模式实测：脚本退出后 `GET /health` 仍返回 `Healthy`，并打印 `KEEP: API still running (PID=...)`。
+`-KeepRunning` 模式实测：脚本退出后 `GET /health` 仍返回 `Healthy`，并打印 `KEEP: API still running (PID=...)`。`-SkipWebBuild` 跳过前端构建并提示 `/app/` 可能不可用、`/demo.html` 仍可用。
 
 > 脚本以项目目录作为工作目录启动构建产物，确保 ASP.NET Core 内容根能解析 `wwwroot\demo.html`；每次使用新的临时空库，天然验证 EF Core 迁移。随机 JWT 密钥只存在于子进程环境变量，不落仓库、不写入输出。
 
@@ -250,9 +256,9 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-high-open.ps1 -Usern
 
 ## 10. 5 步演示脚本（Week20/21 OpsDesk 产品化 + PAD 实时闭环）
 
-前置：执行 `powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning`，记下输出的 `WORKBENCH` 地址（默认 `http://127.0.0.1:18090/demo.html`）；脚本同时导出 `exports\opsdesk-tickets.csv`（8 行/10 列）供 PAD 读取。
+前置：执行 `powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning`，记下输出的 `WEB_APP` 与 `WORKBENCH` 地址（默认 `http://127.0.0.1:18090/app/` 与 `http://127.0.0.1:18090/demo.html`）；脚本同时导出 `exports\opsdesk-tickets.csv`（8 行/10 列）供 PAD 读取。
 
-1. **启动、自检与导出**：脚本完成迁移启动、健康检查、工作台 200、以 admin 登录 JWT 后 PAD↔API 对账 PASS（`1,5,7`）、STEP 5 实时导出（`EXPORT: PASS`），并打印工作台与 PAD 下一步；`-KeepRunning` 保留 API。
+1. **启动、自检与导出**：脚本完成新版前端构建、迁移启动、健康检查、工作台与 `/app/` 200、以 admin 登录 JWT 后 PAD↔API 对账 PASS（`1,5,7`）、STEP 6/6 实时导出（`EXPORT: PASS`），并打印地址与 PAD 下一步；`-KeepRunning` 保留 API。
 2. **admin 登录与列表**：打开工作台，在登录框输入 `admin / Admin#123`；登录后顶部仪表显示 High + 未闭环 3（`#1 #5 #7`）、需审批 3、可见工单 8，左侧 chips 为 `#1 #5 #7`，自动选中 `#1`，右上显示 `admin（王敏 · Admin · Facility）`。截图：[opsdesk-admin-dashboard.png](images/opsdesk-admin-dashboard.png)。
 3. **直接关闭被拦截**：保持 `#1`，点「关闭工单」→ 红色结果区显示 `409 approval_pending`（审批未通过（Pending）的 High 工单不能关闭）。截图：[opsdesk-approval-409.png](images/opsdesk-approval-409.png)。
 4. **审批通过后关闭**：点「审批通过」，再点「关闭工单」→ 绿色 `HTTP 200 关闭工单成功：工单 #1 状态 Closed`，`ClosedAt` 有值，`#1` 从 High + 未闭环列表消失（剩 `#5 #7`）。
@@ -347,6 +353,14 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
 | `OpsHardeningTests` | 8 | Week22 新增：Production 默认不写演示账号（admin 登录 401 `invalid_credentials`）；`Seed:DemoUsers=true` 时写入并可登录见 8 条；Development 默认种子；Production 默认 `/openapi/v1.json` 与 `/scalar/v1` 均 404 且 `/health` 仍 200；`OpenApi:Enabled=true` 时文档 200 含 `OpsDesk API`/`securitySchemes`、Scalar 200；Development 下 `OpenApi:Enabled=false` 关闭；登录限流 5 次/分钟后第 6 次 429 ProblemDetails `rate_limited` + `Retry-After`；关闭 Pending High 失败后 Version/Status/ClosedAt/History/Approval 均未变（单次 SaveChanges 原子性） |
 
 ## 13. 本机冒烟记录
+
+### Week24（2026-12-16，v2.8 / 作品化收口）
+
+- 修复干净克隆体验：`scripts/run-local-demo.ps1` 升级为 6 步，STEP 1/6 自动 `npm ci`（缺 `node_modules` 时）+ `npm run build`，STEP 4/6 同时校验 `/demo.html` 与 `/app/` 200（`APP: .../app/ -> HTTP 200 (root div)`），支持 `-SkipWebBuild` 回退 `/demo.html`。
+- 本机默认模式回归（删除 `wwwroot/app` 产物后运行，退出码 0）：`STEP 1/6` 重建 `index.html` 0.53 kB / CSS 22.01 kB / JS 604.75 kB；`APP ... 200`、`RECONCILE: PASS`、`EXPORT: PASS`、`WEB_APP: http://127.0.0.1:18090/app/`、`CLEANUP` 正常。
+- `tests/OpsDesk.Tests` **104/104**、全解决方案 **220/220** 保持；`verify-pad-live.ps1` → `PAD_LIVE: PASS`。
+- 作品包装：新增 `docs/architecture.md`、`docs/adr/0002-auth-jwt-demo-seed.md`、`0003-pad-export-contract.md`、`0004-local-first-docker-security.md`、`docs/opsdesk-demo-script.md`、`docs/interview-guide.md`、演示视频 `docs/demo/opsdesk-demo.mp4`（约 4 分 36 秒）与封面 `docs/images/opsdesk-demo-cover.png`；README 增加作品速览/视频/链接入口；无测试数字变化。
+- 容器仍以 CI `opsdesk-docker` 为准（本机无 Docker）；PAD 仍桌面手动、验证脚本自动校验。
 
 ### Week23（2026-12-16，v2.7 / 新版 Web 前端）
 
