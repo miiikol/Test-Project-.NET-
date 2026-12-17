@@ -1,9 +1,9 @@
-# OpsDesk 业务分析（v1.3，Week23 更新）
+# OpsDesk 业务分析（v1.4，Week24 作品化收口）
 
-- 日期：2026-12-16（Week19 初稿；Week20 导出字段映射；Week21 PAD 实时闭环；Week22 运维与安全加固；Week23 新版 Web 前端）
+- 日期：2026-12-16（Week19 初稿；Week20 导出字段映射；Week21 PAD 实时闭环；Week22 运维与安全加固；Week23 新版 Web 前端；Week24 作品化收口）
 - 范围：设备维保工单闭环平台 OpsDesk（核心 API：`src/OpsDesk.Api`，Week20 起统一命名；新版前端：`apps/opsdesk-web`，Week23 起托管在 `/app/`）
-- 状态：初稿 + Week20–23 补充；后续随作品文档/演示继续补齐
-- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[docs/opsdesk-ops.md](opsdesk-ops.md)、[docs/opsdesk-web.md](opsdesk-web.md)
+- 状态：初稿 + Week20–24 补充；作品文档/视频/面试指南已补齐（[architecture.md](architecture.md)、[ADR-0001–0004](adr/0001-core-backend.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)、[interview-guide.md](interview-guide.md)）
+- 关联：[FINAL_PROJECT_BRIEF.md](../FINAL_PROJECT_BRIEF.md)、[ADR-0001](adr/0001-core-backend.md)、[docs/dataverse-prototype.md](dataverse-prototype.md)、[docs/opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[docs/opsdesk-ops.md](opsdesk-ops.md)、[docs/opsdesk-web.md](opsdesk-web.md)、[docs/architecture.md](architecture.md)、[docs/interview-guide.md](interview-guide.md)
 
 ## 1. 业务背景与目标
 
@@ -144,7 +144,7 @@
 | 身份与安全 | 真实登录、密码哈希、JWT 校验、401/403 ProblemDetails、登录限流、安全默认开关 | PBKDF2-HMACSHA256（10 万次迭代 + 随机盐 + 固定时间比较）；JWT HS256 校验 issuer/audience/签名/有效期；密钥仅 User Secrets/环境变量；`X-Demo-User` 已移除；Week22：`POST /api/auth/login` 按 IP 固定窗口 5 次/分钟（超限 429 `rate_limited`）；`Seed__DemoUsers` / `OpenApi__Enabled` 在 Production 默认关闭 |
 | 数据与迁移 | 空库可迁移建四表/索引/外键；迁移文件入库 | EF Core 迁移 `InitialCreate` + `AddUserPasswordHash`；启动 `Database.Migrate()`；`MigrationTests` 校验建库结果；Week22 起种子写入受 `Seed__DemoUsers` 控制（Production 默认不写入演示账号） |
 | 并发与一致性 | 不静默覆盖；编号不重复；写失败无部分落库 | `mnt_Version` 乐观并发；编号唯一索引 + 清理跟踪重试；Week22 事务边界审计确认所有写操作单次 `SaveChangesAsync`（EF 隐式事务），补失败原子性测试，不拆显式事务 |
-| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，显式本地演示开关，含 STEP 5 实时导出；默认导出后停 API）；`tests/OpsDesk.Tests` 104 个 + 全解决方案 220 个离线测试 |
+| 可复现 | 一条命令启动/迁移/健康检查/对账/导出/工作台；测试离线可跑 | `scripts/run-local-demo.ps1`（Week24 起 6 步：STEP 1/6 自动 `npm ci`+`npm run build` 前端，STEP 4/6 校验 `/demo.html` 与 `/app/` 200，STEP 6/6 实时导出；自动生成临时 JWT 密钥，显式本地演示开关；默认导出后停 API；`-SkipWebBuild` 回退 `/demo.html`）；`tests/OpsDesk.Tests` 104 个 + 全解决方案 220 个离线测试 |
 | 产品体验 | 商业产品形态的 Web 界面、状态完整、移动端可用 | Week23 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8 + Fluent UI 9）托管在 `/app/`（hash 路由，`/demo.html` 保底）：登录/角色范围/仪表盘/工单列表/详情/审批队列/导出报表；skeleton/空态/错态/toast/确认弹窗/禁用原因/键盘聚焦/390px；Playwright E2E 30 checks + 10 张截图 |
 | 错误可解释 | ProblemDetails + 409 子错误码 | `approval_pending`/`approval_rejected`/`approval_missing`/`concurrency_conflict`/`ticket_number_conflict`/`invalid_credentials`/`rate_limited`/`unauthorized`/`forbidden` |
 | 审计 | 关键动作留痕 | `mnt_TicketHistory` + `mnt_Approval` 全量记录 |
@@ -162,7 +162,8 @@
 - 工作台（Week20 产品化）：`/demo.html` 登录框 → token 存 `sessionStorage` → 所有 API 请求带 `Authorization: Bearer`；顶部仪表概览（High+未闭环 3 / 需审批未闭环 3 / 可见工单 8 或 4 / 角色范围）；admin 可见 High+未闭环 `#1/#5/#7`，关闭 Pending 显示 `409 approval_pending`，审批后可关闭；employee 登录仅见自己 4 条、操作按钮禁用且说明原因；Admin 顶部可点击「导出 CSV」（`GET /api/exports/tickets.csv`）；401 过期自动清会话回登录页并提示；退出登录清空 sessionStorage。
 - 导出接口（Week20）：`GET /api/exports/tickets.csv` 仅 Admin 200（`text/csv; charset=utf-8`，表头固定 10 列，UTF-8 BOM，`Content-Disposition` 文件名 `opsdesk-tickets-<yyyyMMdd>.csv`）；无 token 401；Employee/Engineer 403；支持 `status`/`priority`/`department` 过滤；种子全量 8 行、High+Open 为 `1,5,7`。
 - OpenAPI/Scalar（Week20/22）：Development 默认或 `OpenApi__Enabled=true` 时 `GET /openapi/v1.json`（匿名 200，含 `OpsDesk API` 与 `Bearer` securityScheme/securityRequirement）与 `GET /scalar/v1`（匿名 200 HTML）可用；Production 默认 404；`/health` 匿名；`/api/*` 仍要求 Bearer。
-- 一键演示（Week21/22）：`scripts/run-local-demo.ps1` 显式设置本地演示开关（`Seed__DemoUsers=true`/`OpenApi__Enabled=true`，退出恢复），自动以随机开发密钥启动、健康检查、`/demo.html` 200、JWT 登录后 PAD 对账 PASS `1,5,7`、STEP 5 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`），默认导出后停止并清理 API 进程；`-KeepRunning` 保留 API。
+- 一键演示（Week21/22，Week24 升级 6 步）：`scripts/run-local-demo.ps1` 显式设置本地演示开关（`Seed__DemoUsers=true`/`OpenApi__Enabled=true`，退出恢复），STEP 1/6 自动构建新版前端（缺 `node_modules` 时 `npm ci`）、STEP 2/6 构建 API、STEP 3/6 随机开发密钥启动与健康检查、STEP 4/6 检查 `/demo.html` 与 `/app/` 均 200、STEP 5/6 JWT 登录后 PAD 对账 PASS `1,5,7`、STEP 6/6 登录导出 `exports\opsdesk-tickets.csv`（`rows=8, cols=10, bom=true`），打印 `WEB_APP`/`WORKBENCH`，默认导出后停止并清理 API 进程；`-KeepRunning` 保留 API；`-SkipWebBuild` 跳过前端构建。
+- 作品化收口（Week24）：修复干净克隆直接运行 `run-local-demo.ps1` 时 `/app/` 不可见的问题（脚本自动构建前端并在 STEP 4/6 断言 200，`-SkipWebBuild` 回退 `/demo.html`）；新增 [architecture.md](architecture.md)（架构图/数据流/状态机/安全/一致性/部署/测试策略/边界）、ADR [0002](adr/0002-auth-jwt-demo-seed.md)/[0003](adr/0003-pad-export-contract.md)/[0004](adr/0004-local-first-docker-security.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md) 与真实演示视频 `docs/demo/opsdesk-demo.mp4`（约 4 分 36 秒，中文旁白+字幕，封面 `docs/images/opsdesk-demo-cover.png`）、[interview-guide.md](interview-guide.md)（30 秒/2 分钟/5 分钟讲法、20 问、边界声明、Tenant Sprint、简历 bullet 与作品集摘要）。
 - 运维加固（Week22）：Production 默认关闭种子与 OpenAPI/Scalar（实测 `PROD_HEALTH=Healthy`、`PROD_LOGIN_HTTP=401`、`PROD_OPENAPI_HTTP=404`、`PROD_SCALAR_HTTP=404`）；登录限流 429 `rate_limited`；事务边界审计为单次 `SaveChangesAsync` + 失败原子性测试；容器 compose 非 root / healthcheck / 数据卷 `opsdesk-data` / `JWT_SIGNING_KEY` 必填，由 CI `OpsDesk Docker Build/Smoke` job 验证构建、healthy、登录导出、重启持久化（本机无 Docker，未本地实跑）。详见 [opsdesk-ops.md](opsdesk-ops.md)。
 - PAD 实时闭环（Week21）：在 Power Automate Desktop 手动运行 `TicketDailyReport` 与 `HighPriorityOpenTickets_Live`（均读 `exports\opsdesk-tickets.csv`），产出 `daily-report-2026-12-13.md`（6/2/2/2/3/5 + 6 行明细 #2/#4/#5/#6/#7/#8）、`high-priority-open-2026-12-13.csv`（10 列/3 行 1,5,7）与 `archive\opsdesk-tickets-2026-12-13.csv`；`scripts/verify-pad-live.ps1` 输出 `PAD_LIVE: PASS`；PAD 桌面 GUI 不进 CI。
 
@@ -186,11 +187,18 @@
 | OpenAPI/Scalar 生产默认关闭 | Week22 `OpenApi__Enabled` 开关已落地（Production 默认 404，显式 true 才映射）；仍为本地/演示用途、无鉴权/OAuth 登录流 | 生产不开启；如需开放需加鉴权与网络边界 |
 | PL-900 自测与演示视频 | 后置 | 最终阶段视岗位需要处理 |
 
-## 10. 后续迭代建议（Week23+）
+## 10. 后续迭代建议（Week24+）
 
-1. 作品化：作品文档/架构图、5–8 分钟演示视频与面试叙事（WEEK23_GUIDE 中的作品包装项，随 Week23 前端完成后继续）。
-2. 前端可选优化：按路由代码分割降低首包（当前 JS 约 605 kB / gzip 168 kB）、按需补充浏览器 E2E 到 CI、评估 Cookie/SSO 方案。
-3. 可选扩展：导出脚本参数化（status/priority/department）、审批等待时长等列、生产账号 Bootstrap 评估。
+1. 生产化（如继续）：Bootstrap 管理员 CLI、分布式限流与可信代理头、JWT 刷新/吊销或 Entra、HttpOnly Cookie/CSRF、SQL Server/Azure SQL、OpenTelemetry 指标/日志。
+2. 前端可选优化：按路由代码分割降低首包（当前 JS 约 605 kB / gzip 168 kB）、按需补充浏览器 E2E 到带浏览器的 CI runner、评估 Cookie/SSO 方案。
+3. 可选扩展：导出脚本参数化（status/priority/department）、审批等待时长等列；拿到租户后按 [interview-guide.md](interview-guide.md) §7 Tenant Sprint 推进 Dataverse/Teams/Graph。
+4. PL-900 模块 3–4 与自测按目标岗位需要安排。
+
+### Week24 变更记录（2026-12-16，作品化收口）
+
+- 修复干净克隆 `/app/` 体验：`scripts/run-local-demo.ps1` 升级为 6 步——STEP 1/6 自动 `npm ci`（缺依赖时）+ `npm run build`，STEP 4/6 同时校验 `/demo.html` 与 `/app/` 200（`APP: .../app/ -> HTTP 200 (root div)`），新增 `-SkipWebBuild` 回退 `/demo.html`；README/`dataverse-prototype.md` §8/`opsdesk-web.md`/`opsdesk-ops.md` 同步。
+- 作品包装：新增 [architecture.md](architecture.md)（Context/组件/ER/登录与审批关闭重开/导出 PAD 时序/状态机/安全/一致性/部署/可观测性/测试策略/边界，含 Mermaid 图）；新增 ADR [0002 JWT/种子](adr/0002-auth-jwt-demo-seed.md)、[0003 PAD 导出契约](adr/0003-pad-export-contract.md)、[0004 本地优先/Docker/安全默认](adr/0004-local-first-docker-security.md)；新增 [opsdesk-demo-script.md](opsdesk-demo-script.md) 与演示视频 `docs/demo/opsdesk-demo.mp4`（约 4 分 36 秒）；新增 [interview-guide.md](interview-guide.md)（含简历 bullet 与作品集摘要）。
+- 验收/测试：`tests/OpsDesk.Tests` 104/104、全解决方案 220/220 保持；`verify-pad-live.ps1` → `PAD_LIVE: PASS`；`run-local-demo.ps1` 6 步回归 PASS（删除本机 `wwwroot/app` 后重建并校验 `/app/` 200）；CI 5 job 保持。
 
 ### Week23 变更记录（2026-12-16）
 

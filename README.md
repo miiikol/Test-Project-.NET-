@@ -15,29 +15,47 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 - Dataverse 模型与 PAD：[docs/powerplatform-data-model.md](docs/powerplatform-data-model.md)、[docs/pad-excel-flow.md](docs/pad-excel-flow.md)、**Week21 实时闭环 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)**
 - 运维与安全边界（Week22）：[docs/opsdesk-ops.md](docs/opsdesk-ops.md)
 - **新版 Web 前端（Week23，`/app/`）：[docs/opsdesk-web.md](docs/opsdesk-web.md)**
+- **架构说明（Week24 作品化）：[docs/architecture.md](docs/architecture.md)**
+- **决策记录 ADR：[0001 核心选择](docs/adr/0001-core-backend.md)、[0002 JWT/种子](docs/adr/0002-auth-jwt-demo-seed.md)、[0003 PAD 导出契约](docs/adr/0003-pad-export-contract.md)、[0004 本地优先/Docker/安全默认](docs/adr/0004-local-first-docker-security.md)**
+- **演示视频与分镜：[docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（约 4 分 36 秒）· [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)**
+- **面试与作品集指南：[docs/interview-guide.md](docs/interview-guide.md)**
 - 阶段三验收（无租户版）：[ACCEPTANCE_STAGE3.md](ACCEPTANCE_STAGE3.md)
 - 5 步演示脚本：[docs/dataverse-prototype.md](docs/dataverse-prototype.md) §10
+
+## 作品速览（约 100 字）
+
+> **OpsDesk** 是一个本地优先的设备维保工单闭环平台：报修 → 派单 → High 高风险审批 ↔ 关闭 → 重开/复审 → CSV 导出 → PAD 实时日报/高优先级/归档。.NET 10 + EF Core SQLite + JWT/RBAC 后端，React 19 + Fluent UI 9 新版 Web 前端，Docker 多阶段与 5 job CI；104/220 测试、30 项 E2E、PAD 自动校验。无租户环境不伪造云上结果，边界全部如实记录。
+
+[![OpsDesk 演示视频封面](docs/images/opsdesk-demo-cover.png)](docs/demo/opsdesk-demo.mp4)
+
+- 视频：[docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（1280×720，约 4 分 36 秒，真实应用画面 + 中文字幕/旁白；分镜与旁白见 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)）
+- 架构与数据流：[docs/architecture.md](docs/architecture.md)
+- 业务与规则：[docs/business-analysis.md](docs/business-analysis.md)、[docs/dataverse-prototype.md](docs/dataverse-prototype.md)
+- 面试讲法与 20 问：[docs/interview-guide.md](docs/interview-guide.md)
 
 ## 快速开始（OpsDesk）
 
 ### 方式一：一键演示 + 实时导出（推荐，自动生成临时 JWT 密钥）
 
-空库迁移启动 API → `/health` → `/demo.html` 200 → admin 登录 JWT 对账 PASS（`1,5,7`）→ 调 `/api/exports/tickets.csv` 导出 `exports\opsdesk-tickets.csv`（8 行 / 10 列）→ 打印工作台与 PAD 下一步提示；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留 API：
+脚本共 **6 步**：STEP 1/6 **自动构建新版前端**（`apps\opsdesk-web`；缺 `node_modules` 时先 `npm ci`）→ STEP 2/6 构建 API → STEP 3/6 空库迁移启动 API → STEP 4/6 检查 `/demo.html` 与 `/app/` 均 200 → STEP 5/6 admin 登录 JWT 对账 PASS（`1,5,7`）→ STEP 6/6 导出 `exports\opsdesk-tickets.csv`（8 行 / 10 列）并打印地址与 PAD 下一步；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留 API。干净克隆后直接运行即可看到新版前端 `/app/`；无 Node 环境可加 `-SkipWebBuild` 使用 `/demo.html` 保底。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
-# 浏览器打开 http://127.0.0.1:18090/app/ （新版 Web 前端，推荐；需先构建 apps/opsdesk-web）
+# 浏览器打开 http://127.0.0.1:18090/app/ （新版 Web 前端，脚本已自动构建）
 # 或旧版保底 http://127.0.0.1:18090/demo.html ，用 admin / Admin#123 登录
 # 然后在 Power Automate Desktop 手动运行 TicketDailyReport 与 HighPriorityOpenTickets_Live（读 exports\opsdesk-tickets.csv），
-# 最后运行：powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
+# 最后运行：powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1
 ```
 
-> PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
+> 需要 .NET 10 SDK 与 Node 24/npm（构建新版前端；`-SkipWebBuild` 可跳过）。PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责构建、起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 
 ### 方式二：手动运行
 
 ```powershell
+# 0. 构建新版前端（产物到 src\OpsDesk.Api\wwwroot\app，gitignore；或直接用上面的 run-local-demo.ps1 自动构建）
+cd apps\opsdesk-web; npm ci; npm run build; cd ..\..
+
 # 1. 配置 JWT 签名密钥（至少 32 个字符，User Secrets 仅本机生效；禁止提交真实密钥）
 dotnet user-secrets init --project src/OpsDesk.Api
 dotnet user-secrets set "Jwt:SigningKey" "<请替换为随机长密钥>" --project src/OpsDesk.Api
@@ -71,7 +89,8 @@ dotnet run --project src/OpsDesk.Api --launch-profile http
 复用 `teams-app/tab` 的 React 19 + TypeScript + Vite 8 + Fluent UI 9 技术栈，独立应用 `apps/opsdesk-web`，构建产物由 `OpsDesk.Api` 同源托管在 `/app/`（hash 路由；`/app` → `/app/` 重定向；`/demo.html` 保留为保底）。页面：登录、App Shell（响应式侧栏/当前用户与角色/退出）、Dashboard（KPI + 状态/优先级分布 + 近期工单 + 待审批队列）、工单列表（筛选/排序/分页/移动卡片/空态错态）、工单详情（审批/关闭/重开/重新发起/409 中文可读 + 确认弹窗 + 禁用原因）、审批队列（Admin，带意见通过/驳回后自动刷新）、导出与报表（CSV 导出、High+未闭环、PAD 三步演示）。详见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
 
 ```powershell
-# 1) 构建前端 → src\OpsDesk.Api\wwwroot\app（产物已 gitignore，需先构建）
+# 1) 构建前端 → src\OpsDesk.Api\wwwroot\app（产物已 gitignore）
+#    注意：run-local-demo.ps1 的 STEP 1/6 会自动完成 npm ci（缺依赖时）+ npm run build；这里展示手动方式
 cd apps\opsdesk-web
 npm ci
 npm run build
@@ -161,10 +180,15 @@ src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + 
 apps/opsdesk-web/        新版 Web 前端（Week23）：React 19 + TS + Vite 8 + Fluent UI 9；构建到 src/OpsDesk.Api/wwwroot/app；e2e Playwright 脚本
 Dockerfile.opsdesk + docker-compose.opsdesk.yml  OpsDesk 本地演示容器（node 构建前端 → sdk 发布 → 非 root runtime / healthcheck / 数据卷）
 tests/OpsDesk.Tests/     OpsDesk 测试 104 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/开关/限流/原子性/PAD 对账/前端静态路由）
-docs/adr/                ADR（0001-core-backend：为何 OpsDesk 为核心、Maintenance.Api 降为 v0）
+docs/adr/                ADR 0001（核心选择）、0002（JWT/种子）、0003（PAD 导出契约）、0004（本地优先/Docker/安全默认）
+docs/architecture.md     架构说明（架构图/数据流/状态机/安全/一致性/部署/测试策略/边界）
 docs/business-analysis.md 业务分析（干系人/AS-IS→TO-BE/规则/KPI/非功能/导出字段映射）
 docs/opsdesk-ops.md      运维与安全边界（本地 vs Docker、环境变量、数据卷/重置、限流、事务审计）
 docs/opsdesk-web.md      新版 Web 前端（技术栈、目录、路由页面、认证、状态、E2E、构建集成、边界）
+docs/opsdesk-demo-script.md 演示脚本与视频分镜/旁白
+docs/interview-guide.md  面试讲法（30 秒/2 分钟/5 分钟）、20 问、边界、Tenant Sprint、简历 bullet
+docs/demo/opsdesk-demo.mp4 演示视频（约 4 分 36 秒，真实应用画面 + 字幕/旁白）
+docs/images/             真实截图（新版前端 10 张、PAD 实时流、v0 历史截图等）
 scripts/                 run-local-demo.ps1、run-web-e2e.ps1、export-opsdesk-tickets.ps1、verify-pad-live.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
 src/Maintenance.Api/     v0 历史版本（JWT/OpenAPI/Docker/Teams 预研参考，不参与 OpsDesk 主流程）
 src/GraphDemo/           v0 M365 预研（Graph mock 测试）
@@ -413,6 +437,7 @@ scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-hi
 | OpsDesk ↔ PAD 实时导出闭环（Week21：导出脚本、日报读实时导出、`HighPriorityOpenTickets_Live`、归档、`verify-pad-live.ps1`） | ✅ [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md) |
 | OpsDesk 运维加固（Week22：Seed/OpenAPI 开关、登录限流 429、事务原子性测试、Dockerfile.opsdesk + compose、数据卷/healthcheck/非 root） | ✅ [docs/opsdesk-ops.md](docs/opsdesk-ops.md) |
 | OpsDesk 新版 Web 前端（Week23：React 19 + TS + Vite 8 + Fluent UI 9 → `/app/`；登录/仪表盘/工单列表/详情/审批队列/导出报表；E2E 30 checks + 10 张截图；CI `OpsDesk Web Build` + Docker 前端阶段） | ✅ [docs/opsdesk-web.md](docs/opsdesk-web.md) |
+| OpsDesk 作品包装（Week24：`run-local-demo.ps1` 自动构建前端修复干净克隆 `/app/`；架构文档 + ADR 0002–0004；演示脚本 + 4 分 36 秒真实演示视频；面试指南 30 秒/2 分钟/5 分钟 + 20 问 + 简历 bullet） | ✅ [docs/architecture.md](docs/architecture.md) · [docs/interview-guide.md](docs/interview-guide.md) · [docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4) |
 | PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
@@ -527,13 +552,13 @@ $env:SharePoint__ListName = "TicketArchives"
   - v1（Week14 历史证据，保留）`HighPriorityOpenTickets`：读 `samples/powerplatform/tickets.xlsx` → 3 行 CSV + `archive\tickets-2026-12-13.xlsx`；见 [docs/pad-excel-flow.md](docs/pad-excel-flow.md)
 - 一键启动本地演示（API + Tab + Bot + Playground）：`scripts/start-demo.ps1` / `scripts/start-demo.cmd`。
 
-### OpsDesk 核心（v2.5，Week20 命名产品化 + Week21 PAD 实时 + Week22 运维加固 + Week23 新版 Web 前端）
+### OpsDesk 核心（v2.5，Week20 命名产品化 + Week21 PAD 实时 + Week22 运维加固 + Week23 新版 Web 前端 + Week24 作品包装）
 
-`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，104 个测试）+ `apps/opsdesk-web`（新版 Web 前端），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar、CSV 导出、PAD 实时闭环、Week22 安全/运维加固与 Week23 产品化前端：
+`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，104 个测试）+ `apps/opsdesk-web`（新版 Web 前端）+ 作品文档/视频（架构、4 篇 ADR、演示脚本与视频、面试指南），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar、CSV 导出、PAD 实时闭环、Week22 安全/运维加固、Week23 产品化前端与 Week24 作品化：
 
 ```powershell
-# 一键演示（自动生成临时 JWT 密钥；显式 Seed__DemoUsers=true/OpenApi__Enabled=true 仅本地演示；
-# 含 STEP 5 实时导出 exports\opsdesk-tickets.csv；默认退出清理 API，-KeepRunning 保留）
+# 一键演示（STEP 1/6 自动构建新版前端；自动生成临时 JWT 密钥；显式 Seed__DemoUsers=true/OpenApi__Enabled=true 仅本地演示；
+# 含 STEP 6/6 实时导出 exports\opsdesk-tickets.csv；默认退出清理 API，-KeepRunning 保留；-SkipWebBuild 跳过前端构建）
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
 powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
 
@@ -568,7 +593,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 - Week21（PAD 实时接入）：`run-local-demo.ps1` 新增 STEP 5 导出 `exports\opsdesk-tickets.csv`；`TicketDailyReport` 与 `HighPriorityOpenTickets_Live` 读实时导出（6/2/2/2/3/5 + 6 行；3 行 1,5,7 + 归档）；`verify-pad-live.ps1` 自动验收 PASS；旧 Excel 流保留为 v1。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 - Week22（运维加固）：`Seed__DemoUsers` 与 `OpenApi__Enabled` 显式开关（Production 默认关闭，Development 默认开启；本地 compose / 一键脚本显式开启并注明仅演示）；`POST /api/auth/login` 按 IP 5 次/分钟限流（超限 429 ProblemDetails `rate_limited`）；事务边界审计结论为所有写操作单次 `SaveChanges`（隐式事务），补失败原子性测试，不拆显式事务；`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、数据卷 `opsdesk-data`、`JWT_SIGNING_KEY` 必填）；`docs/opsdesk-ops.md`。详见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
 - Week23（新版 Web 前端）：新增 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，`base=/app/`，dev 代理 5174→18090，构建输出 `src/OpsDesk.Api/wwwroot/app` 已 gitignore）；hash 路由（`#/login`、`#/dashboard`、`#/tickets`、`#/tickets/:id`、`#/approvals`、`#/reports`）；登录/401 过期/退出；App Shell 响应式 + 390px；Dashboard KPI 与分布图/近期工单/待审批；工单筛选排序分页/移动卡片；详情审批/关闭/重开/重新发起 + 409 中文错误 + 确认弹窗 + 禁用原因；审批队列操作后自动刷新；导出 CSV/High+未闭环/PAD 步骤；`Program.cs` 精确路径 `/app` → `/app/`（`ApiTests` 新增 1 测试，OpsDesk **104/104**、全解决方案 **220/220**）；`Dockerfile.opsdesk` 加 `node:24-alpine` 前端构建阶段，CI 新增 `opsdesk-web` job 并在 `opsdesk-docker` 冒烟 `/app/`；`scripts/run-web-e2e.ps1` + Playwright 30 checks + 10 张截图；`docs/opsdesk-web.md`。详见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
-- 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；核心决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)；运维安全见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)；新版前端见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
+- Week24（作品包装）：修复干净克隆体验——`run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动 `npm ci` + `npm run build`，STEP 4/6 同时校验 `/demo.html` 与 `/app/` 均 200；`-SkipWebBuild` 可跳过前端构建走 `/demo.html` 保底）；新增 [docs/architecture.md](docs/architecture.md)（上下文/容器/组件、ER、登录/审批关闭重开/导出 PAD 时序、状态机、安全、一致性、部署、可观测性、测试策略、边界）；新增 [ADR-0002](docs/adr/0002-auth-jwt-demo-seed.md)（JWT/PBKDF2/种子开关）、[ADR-0003](docs/adr/0003-pad-export-contract.md)（PAD 导出契约）、[ADR-0004](docs/adr/0004-local-first-docker-security.md)（本地优先/Docker/安全默认）；新增 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md) 与真实演示视频 [docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（约 4 分 36 秒，中文旁白+字幕，封面 `docs/images/opsdesk-demo-cover.png`）；新增 [docs/interview-guide.md](docs/interview-guide.md)（30 秒/2 分钟/5 分钟讲法、20 问、边界声明、Tenant Sprint、简历 bullet 与作品集摘要）；文档测试数字保持 104/220。
+- 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；架构见 [docs/architecture.md](docs/architecture.md)；决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)、[0002](docs/adr/0002-auth-jwt-demo-seed.md)、[0003](docs/adr/0003-pad-export-contract.md)、[0004](docs/adr/0004-local-first-docker-security.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)；运维安全见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)；新版前端见 [docs/opsdesk-web.md](docs/opsdesk-web.md)；演示脚本见 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)；面试指南见 [docs/interview-guide.md](docs/interview-guide.md)。
 
 ## 部署
 
@@ -576,4 +602,8 @@ Azure Container Apps + ACR 的完整步骤见 [docs/deploy-azure.md](docs/deploy
 
 ## 演示视频
 
-待补充：本地 `docker compose up -d --build` → `docker compose ps` 显示 healthy → 健康检查 → 登录 → 权限矩阵 → 关闭工单 的完整录屏。
+[OpsDesk 演示视频](docs/demo/opsdesk-demo.mp4)（1280×720，约 4 分 36 秒，真实应用画面 + 中文字幕/中文旁白）：业务问题 → 一键启动 → 登录/Dashboard → 关闭被 409 拦截 → 审批/关闭/重开 → 导出 CSV 与审批队列 → PAD 实时日报/高优先级/归档与自动校验 → 工程化与诚实边界。
+
+- 分镜表与完整旁白稿：[docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)
+- 封面：[docs/images/opsdesk-demo-cover.png](docs/images/opsdesk-demo-cover.png)
+- 说明：视频不伪造云端/Teams 画面，PAD 段落为真实运行截图 + 校验结果，Docker 以 CI 结果为准（本机无 Docker CLI）。
