@@ -1,22 +1,27 @@
 param(
     [int]$Port = 18090,
     [string]$Configuration = 'Release',
-    [switch]$KeepRunning
+    [switch]$KeepRunning,
+    [switch]$SkipWebBuild
 )
 
 # One-command local demo (ASCII-only for Windows PowerShell 5.1):
-#   1. build the API
-#   2. start the API on a fresh empty SQLite database (EF Core Migrate + seed)
-#   3. wait for /health, check /demo.html
-#   4. verify PAD CSV <-> API reconciliation (expected 1,5,7)
-#   5. login (admin JWT) and export live tickets to exports\opsdesk-tickets.csv (10 cols / 8 rows)
-#   6. print workbench URL and PAD next steps; stop the API on exit unless -KeepRunning is passed
+#   1. build the React/Fluent web frontend (apps\opsdesk-web -> src\OpsDesk.Api\wwwroot\app)
+#   2. build the API
+#   3. start the API on a fresh empty SQLite database (EF Core Migrate + seed)
+#   4. wait for /health, check /demo.html and /app/ (new web UI)
+#   5. verify PAD CSV <-> API reconciliation (expected 1,5,7)
+#   6. login (admin JWT) and export live tickets to exports\opsdesk-tickets.csv (10 cols / 8 rows)
+#      then print /app/ and /demo.html URLs and PAD next steps; stop the API on exit unless -KeepRunning is passed
+# Requires: .NET 10 SDK; Node 24 / npm for the new web UI build (or pass -SkipWebBuild to use /demo.html).
 # PAD flows (TicketDailyReport / HighPriorityOpenTickets_Live) are desktop GUI flows and are run
 # manually in Power Automate Desktop after this script; then run scripts\verify-pad-live.ps1.
 
 $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
+$webDir = Join-Path $repoRoot 'apps\opsdesk-web'
+$webIndex = Join-Path $repoRoot 'src\OpsDesk.Api\wwwroot\app\index.html'
 $project = Join-Path $repoRoot 'src\OpsDesk.Api\OpsDesk.Api.csproj'
 $dll = Join-Path $repoRoot ("src\OpsDesk.Api\bin\{0}\net10.0\OpsDesk.Api.dll" -f $Configuration)
 $verifyScript = Join-Path $repoRoot 'scripts\verify-pad-high-open.ps1'
@@ -75,7 +80,36 @@ try {
         throw ("port {0} is already in use; stop the other process or pass -Port <port>" -f $Port)
     }
 
-    Write-Output 'STEP 1/5: building OpsDesk.Api ...'
+    if (-not $SkipWebBuild) {
+        Write-Output 'STEP 1/6: building new web frontend (apps\opsdesk-web) ...'
+        if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
+            throw 'npm not found; install Node.js 24+ to build the new web UI, or pass -SkipWebBuild to use /demo.html'
+        }
+        Push-Location $webDir
+        try {
+            if (-not (Test-Path -LiteralPath (Join-Path $webDir 'node_modules'))) {
+                & npm ci --no-audit --no-fund --prefer-offline
+                if ($LASTEXITCODE -ne 0) {
+                    throw ("npm ci failed with exit code {0}" -f $LASTEXITCODE)
+                }
+            }
+            & npm run build
+            if ($LASTEXITCODE -ne 0) {
+                throw ("npm run build failed with exit code {0}" -f $LASTEXITCODE)
+            }
+        }
+        finally {
+            Pop-Location
+        }
+        if (-not (Test-Path -LiteralPath $webIndex)) {
+            throw ("built web entry not found: {0}" -f $webIndex)
+        }
+    }
+    else {
+        Write-Output 'STEP 1/6: skipped web frontend build (-SkipWebBuild; /app/ may be unavailable, /demo.html remains available)'
+    }
+
+    Write-Output 'STEP 2/6: building OpsDesk.Api ...'
     & dotnet build $project -c $Configuration --nologo -v q
     if ($LASTEXITCODE -ne 0) {
         throw ("dotnet build failed with exit code {0}" -f $LASTEXITCODE)
@@ -84,7 +118,7 @@ try {
         throw ("built dll not found: {0}" -f $dll)
     }
 
-    Write-Output 'STEP 2/5: starting API on a fresh empty database (EF Core Migrate + seed) ...'
+    Write-Output 'STEP 3/6: starting API on a fresh empty database (EF Core Migrate + seed) ...'
     $env:ConnectionStrings__Default = ('Data Source=' + $dbPath)
     $env:ASPNETCORE_URLS = $base
     # Local demo only: process runs in Production by default (no launchSettings), so explicitly
@@ -103,14 +137,34 @@ try {
     Write-Output ('HEALTH: {0}/health -> Healthy' -f $base)
     Write-Output ('DB: {0}' -f $dbPath)
 
-    Write-Output 'STEP 3/5: checking /demo.html ...'
+    Write-Output 'STEP 4/6: checking /demo.html and /app/ ...'
     $page = Invoke-WebRequest -Uri ($base + '/demo.html') -UseBasicParsing -TimeoutSec 10
     if ($page.StatusCode -ne 200) {
         throw ("/demo.html returned HTTP {0}" -f $page.StatusCode)
     }
     Write-Output ('PAGE: {0}/demo.html -> HTTP 200' -f $base)
 
-    Write-Output 'STEP 4/5: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
+    $appOk = $false
+    try {
+        $appPage = Invoke-WebRequest -Uri ($base + '/app/') -UseBasicParsing -TimeoutSec 10
+        if ($appPage.StatusCode -eq 200 -and $appPage.Content -match '<div id="root">') {
+            $appOk = $true
+            Write-Output ('APP: {0}/app/ -> HTTP 200 (root div)' -f $base)
+        }
+    }
+    catch {
+        $appOk = $false
+    }
+    if (-not $appOk) {
+        if ($SkipWebBuild) {
+            Write-Output 'APP: /app/ unavailable because -SkipWebBuild was passed; legacy /demo.html is still available'
+        }
+        else {
+            throw '/app/ did not return the built web shell (expected HTTP 200 with <div id="root">)'
+        }
+    }
+
+    Write-Output 'STEP 5/6: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
     $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ApiBase $base -CsvPath $csvPath -Username 'admin' -Password 'Admin#123' -Expected '1,5,7' 2>&1
     $verifyCode = $LASTEXITCODE
     $verifyText = ($verifyOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
@@ -120,7 +174,7 @@ try {
     }
     Write-Output 'RECONCILE: PASS'
 
-    Write-Output 'STEP 5/5: exporting live tickets via JWT (/api/exports/tickets.csv) ...'
+    Write-Output 'STEP 6/6: exporting live tickets via JWT (/api/exports/tickets.csv) ...'
     $exportOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $exportScript -ApiBase $base -Username 'admin' -Password 'Admin#123' -OutputCsv $exportCsv 2>&1
     $exportCode = $LASTEXITCODE
     $exportText = ($exportOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
@@ -132,6 +186,7 @@ try {
     Write-Output ('PAD_NEXT: run TicketDailyReport and HighPriorityOpenTickets_Live in Power Automate Desktop (they read {0}), then run: powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1' -f $exportCsv)
     Write-Output 'NOTE: PAD desktop flows are manual GUI steps; this script never triggers PAD. Data is deterministic only on a fresh DB/seed.'
 
+    Write-Output ('WEB_APP: {0}/app/' -f $base)
     Write-Output ('WORKBENCH: {0}/demo.html' -f $base)
 }
 catch {
