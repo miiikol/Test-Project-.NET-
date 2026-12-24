@@ -83,9 +83,15 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
 
 builder.Services.AddAuthorization();
 
-// Week22 安全边界：登录按 IP 固定窗口限流（5 次/分钟），超限返回 429 ProblemDetails（code=rate_limited）。
+// Week22 安全边界：登录按 IP 固定窗口限流（默认 5 次/分钟），超限返回 429 ProblemDetails（code=rate_limited）。
+// Week24：默认值保持 5 次/分钟；本地多账号演示可在 run-local-demo.ps1 中显式调高（Auth__LoginRateLimit__PermitLimit=100）。
 // 本地单机演示足够；生产多实例/反向代理场景需改为分布式限流并配置可信代理头。
 const string LoginRateLimitPolicy = "login";
+var loginRateLimitPermit = builder.Configuration.GetValue("Auth:LoginRateLimit:PermitLimit", 5);
+if (loginRateLimitPermit <= 0)
+{
+    loginRateLimitPermit = 5;
+}
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -94,7 +100,7 @@ builder.Services.AddRateLimiter(options =>
             partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
             factory: _ => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = 5,
+                PermitLimit = loginRateLimitPermit,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
                 AutoReplenishment = true
@@ -152,6 +158,11 @@ builder.Services.AddOpenApi(options =>
 // Week22 安全边界：演示账号只在 Development（默认）或显式 Seed__DemoUsers=true 时写入；
 // Production 默认不创建任何演示账号，需由部署方以显式开关或后续初始化流程提供账号。
 var seedDemoUsers = builder.Configuration.GetValue("Seed:DemoUsers", builder.Environment.IsDevelopment());
+// Week24 丰富演示档：Seed:DemoProfile=rich 时在基础 8 条工单之上追加 #9–#24（跨部门/多审批状态）；
+// 默认 base 保持 8 条基线，供 PAD 对账、E2E 与演示视频使用。
+var seedDemoProfile = (builder.Configuration.GetValue("Seed:DemoProfile", PrototypeSeeder.BaseProfile) ?? PrototypeSeeder.BaseProfile)
+    .Trim()
+    .ToLowerInvariant();
 // Week22 安全边界：OpenAPI/Scalar 文档默认仅在 Development 开启，Production 默认不暴露。
 var openApiEnabled = builder.Configuration.GetValue("OpenApi:Enabled", builder.Environment.IsDevelopment());
 
@@ -166,13 +177,19 @@ using (var scope = app.Services.CreateScope())
     if (seedDemoUsers)
     {
         PrototypeSeeder.Seed(db);
+        if (seedDemoProfile == PrototypeSeeder.RichProfile)
+        {
+            PrototypeSeeder.SeedRichDemo(db);
+        }
     }
 }
 
 // Week22：启动日志显式说明两项安全开关状态，便于容器/生产环境排查（不输出任何密钥或口令）。
 app.Logger.LogInformation(
-    "OpsDesk 安全开关：Seed:DemoUsers={SeedDemoUsers}（演示种子仅在 Development 默认开启），OpenApi:Enabled={OpenApiEnabled}（OpenAPI/Scalar 仅在 Development 默认开启）",
+    "OpsDesk 安全开关：Seed:DemoUsers={SeedDemoUsers}（演示种子仅在 Development 默认开启），Seed:DemoProfile={SeedDemoProfile}，LoginRateLimit={LoginRateLimit}/min，OpenApi:Enabled={OpenApiEnabled}（OpenAPI/Scalar 仅在 Development 默认开启）",
     seedDemoUsers,
+    seedDemoProfile,
+    loginRateLimitPermit,
     openApiEnabled);
 
 // 统一把业务规则异常映射为 ProblemDetails（400/403/404/409）。

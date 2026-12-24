@@ -1,6 +1,6 @@
-# OpsDesk 新版 Web 前端（Week23，React + Fluent UI）
+# OpsDesk 新版 Web 前端（Week23，React + Fluent UI；Week24 补充多角色演示账号）
 
-- 日期：2026-12-16
+- 日期：2026-12-16（2026-12-24 补充：登录页 8 个多角色/多部门演示账号与 `-RichDemo` 说明）
 - 范围：`apps/opsdesk-web`（React 19 + TypeScript + Vite 8 + Fluent UI 9）→ 构建产物由 `OpsDesk.Api` 同源托管在 `/app/`
 - 关联：[README](../README.md)、[dataverse-prototype.md](dataverse-prototype.md)、[business-analysis.md](business-analysis.md)、[opsdesk-ops.md](opsdesk-ops.md)、[opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)
 
@@ -84,9 +84,9 @@ Hash 路由，默认 `#/dashboard`：
 
 | 路由 | 页面 | 角色 | 说明 |
 | --- | --- | --- | --- |
-| `#/login` | 登录页 | 匿名 | 左品牌区 + 演示账号一键填入（`admin`/`engineer`/`employee`，仅本地演示）；右侧 `#login-username`、`#login-password`、`#login-submit`；错误/过期提示；`/demo.html` 保底链接 |
+| `#/login` | 登录页 | 匿名 | 左品牌区 + 演示账号一键填入（8 个多角色/多部门账号：`admin`/`admin2`、`engineer`/`engineer2`/`engineer3`、`employee`/`employee2`/`employee3`，两列布局，仅本地演示；底部提示 `run-local-demo.ps1 -RichDemo`）；右侧 `#login-username`、`#login-password`、`#login-submit`；错误/过期提示；`/demo.html` 保底链接 |
 | `#/dashboard` | 仪表盘 | 全部 | 4 张 KPI 卡：High 未闭环、待审批、可见工单、已关闭；状态分布与优先级分布条形图；待审批队列（Admin 可点进详情，非 Admin 显示说明）；近期工单列表 |
-| `#/tickets` | 工单列表 | 全部 | 关键字/状态/优先级/部门筛选、排序、6 条/页分页、结果摘要；数据由服务端按角色范围过滤（Employee 仅自己 4 条 / Engineer 本部门未闭环 / Admin 全部 8 条）；桌面表格 ≤700px 切换为卡片 |
+| `#/tickets` | 工单列表 | 全部 | 关键字/状态/优先级/部门筛选、排序、6 条/页分页、结果摘要；数据由服务端按角色范围过滤（base 档：Employee `employee` 仅自己 4 条 / Engineer 本部门未闭环 / Admin 全部 8 条；rich 档 24 条按账号与部门范围可见）；桌面表格 ≤700px 切换为卡片 |
 | `#/tickets/:id` | 工单详情 | 全部 | 基础信息 KV、版本 chip、审批记录（最新标记）、历史时间线、操作区；Admin 可按状态执行审批通过/驳回、重新发起审批、关闭、重开；按钮禁用时 `title` + 提示文案说明原因（如 Employee 只读视角、High 待审批）；确认弹窗；409 子错误码可读展示（`approval_pending`/`approval_rejected`/`approval_missing`/`concurrency_conflict` 等） |
 | `#/approvals` | 审批队列 | Admin | 仅管理员；从工单列表拉取 `approvalRequired && status != Closed` 的工单详情，取最新审批为 Pending 的项；每项可填可选意见后通过/驳回，操作成功后自动从队列移除并重新加载 |
 | `#/reports` | 导出与报表 | 全部（导出仅 Admin） | CSV 导出卡（仅 Admin 可点击，展示导出文件名/大小与下载结果）；High + 未闭环清单（与 PAD 高优先级口径一致，种子 3 条 `#1/#5/#7`）；PAD 三步演示步骤（`run-local-demo` → PAD 手动两条流 → `verify-pad-live.ps1`）；`/demo.html` 保底链接 |
@@ -101,6 +101,7 @@ Hash 路由，默认 `#/dashboard`：
 - 角色导航：侧栏 4 项（仪表盘/工单/审批队列/导出与报表），审批队列仅 Admin 显示；非 Admin 直接访问 `#/approvals` 会看到「审批队列仅 Admin 可用」。
 - 登录错误可读展示：`invalid_credentials` 401、`validation` 400、`rate_limited` 429（提示尝试频率与 `Retry-After` 等待秒数）、网络错误。
 - 不使用 `localStorage`/Cookie；演示账号仅在 `Seed__DemoUsers=true` 时存在（Production 默认不写入，登录页底部有说明）。
+- 多角色演示：登录页 8 个账号可一键填入以切换 Admin / Engineer / Employee（2/3/3 个，覆盖 Facility / Production / Logistics 三个部门）；本地演示脚本显式设 `Auth:LoginRateLimit:PermitLimit=100`，避免分钟级限流打断快速切换（生产默认仍 5 次/分钟）。
 
 ## 5. 产品状态与可访问性
 
@@ -139,7 +140,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 6. 审批通过（带意见）→ 可关闭；
 7. 关闭成功（已关闭 / 工单已关闭）；
 8. 重开 High → 自动新建 Pending 重新审批；
-9. 导出与报表：High+未闭环 #1/#5/#7 共 3 条；CSV 下载校验文件名为 `opsdesk-tickets-*.csv`、UTF-8 BOM、固定 10 列表头、8 行数据；
+9. 导出与报表：High+未闭环 #1/#5/#7 共 3 条；CSV 下载校验文件名为 `opsdesk-tickets-*.csv`、UTF-8 BOM、固定 10 列表头、8 行数据（E2E 固定使用 base 档 8 条）；
 10. 审批队列：3 条 Pending（#1/#5/#7）→ 带意见通过 #5 → 自动刷新为 2 条；
 11. 移动端 390×844：导航抽屉开关、Dashboard 与工单卡片无横向溢出；
 12. 退出登录切 employee：可见 4 条、导航无审批队列、详情按钮禁用并展示只读原因、导出禁用、`#/approvals` 提示 Admin 专属；
@@ -149,7 +150,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 
 | 截图 | 说明 |
 | --- | --- |
-| `opsdesk-web-login.png` | 登录页（品牌区 + 演示账号 + 表单） |
+| `opsdesk-web-login.png` | 登录页（品牌区 + 演示账号 + 表单；截图为 Week23 base 三账号版本，Week24 登录页已扩为 8 账号两列，未重录截图） |
 | `opsdesk-web-dashboard.png` | Admin 仪表盘（KPI 3/3/8/3、分布图、待审批、近期工单） |
 | `opsdesk-web-ticket-detail.png` | 工单详情 #1（Pending、审批记录、时间线） |
 | `opsdesk-web-approval-409.png` | 关闭被 409 `approval_pending` 拦截的可读错误 |
@@ -171,9 +172,10 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 
 - `npm run build`（`apps/opsdesk-web`）：通过；产物 `index.html` 0.51 kB、CSS 22.01 kB、JS 604.75 kB（Vite 提示 >500 kB 未拆包，见 §10）。
 - `scripts/run-web-e2e.ps1 -ScreenshotDir docs\images`：退出码 0，`WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`，10 张截图全部有内容并逐张核验。
-- `dotnet test DotNetM365Learning.sln -c Release`：**220/220**（OpsDesk **104/104**，新增 `ApiTests.AppRoute_RedirectsToTrailingSlashForStaticShell`；Maintenance.Api 70 + GraphDemo 12 + TicketBot 34）。
+- `dotnet test DotNetM365Learning.sln -c Release`：**224/224**（OpsDesk **108/108**，含 Week24 多角色补充 `RichDemoSeedTests` 3 + 可配置限流 1；Maintenance.Api 70 + GraphDemo 12 + TicketBot 34）。
 - `scripts/run-local-demo.ps1`（Week24 起 6 步；STEP 1/6 自动构建前端、STEP 4/6 同时校验 `/demo.html` 与 `/app/` 200）：`APP: .../app/ -> HTTP 200 (root div)`、`RECONCILE: PASS`、`EXPORT: PASS`、`WEB_APP: .../app/`；`scripts/verify-pad-live.ps1`：`PAD_LIVE: PASS`（PAD 链路不受影响）。
 - 容器：本机无 Docker，`Dockerfile.opsdesk` 新阶段与 `/app/` 冒烟以 CI `opsdesk-web` 与 `opsdesk-docker` job 结果为准。
+- **Week24 补充（多角色丰富演示档）**：登录页 8 账号两列布局在 1280×720 与 390px 均无横向溢出；`run-local-demo.ps1 -RichDemo` 下 `employee2` 可见 5 条、`engineer3` 可见 4 条、`admin2` 可见 24 条且待审批 6 条（Playwright 抽检）；E2E（30 checks）与 10 张截图仍基于 base 档 8 条，未重录。
 
 ## 10. 已知边界与后续
 
@@ -182,5 +184,5 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 - **Hash 路由**：无 History API 深链，刷新/直接访问 URL 片段即可定位；无需后端改路由。
 - **浏览器 E2E 依赖本机 Edge**（`msedge` 通道），未进入 CI job；CI 仅验证前端构建与容器 `/app/` 静态壳。
 - **token 仍在 `sessionStorage`**：与旧工作台一致，生产需评估 HttpOnly Cookie/CSRF/XSS；无刷新令牌/SSO。
-- **演示账号提示**：登录页演示账号一键填入仅本地演示，Production 默认不写入种子（`Seed__DemoUsers=true` 才写入）。
+- **演示账号提示**：登录页 8 个演示账号一键填入仅本地演示，Production 默认不写入种子（`Seed__DemoUsers=true` 才写入）；丰富数据需 `Seed__DemoProfile=rich`（`run-local-demo.ps1 -RichDemo` 或 `start-opsdesk.ps1 -RichDemo`），默认 base 8 条。
 - **不引入假数据图表/深色模式/国际化**：按 Week23 范围明确不做，后续按需评估。

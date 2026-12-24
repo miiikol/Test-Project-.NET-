@@ -48,22 +48,33 @@ public sealed class ModelTests
     }
 
     [Fact]
-    public void Seed_WritesThreeUsersEightTicketsAndThreePendingApprovals()
+    public void Seed_WritesEightUsersEightTicketsAndThreePendingApprovals()
     {
         using var test = new TestDb();
         var db = test.Db;
 
         var users = db.Users.AsNoTracking().OrderBy(u => u.EmployeeNo).ToList();
-        Assert.Equal(3, users.Count);
-        Assert.Equal(["admin", "employee", "engineer"], users.Select(u => u.EmployeeNo).ToArray());
+        Assert.Equal(8, users.Count);
+        Assert.Equal(
+            ["admin", "admin2", "employee", "employee2", "employee3", "engineer", "engineer2", "engineer3"],
+            users.Select(u => u.EmployeeNo).ToArray());
+        Assert.Equal(2, users.Count(u => u.Role == UserRole.Admin));
+        Assert.Equal(3, users.Count(u => u.Role == UserRole.Engineer));
+        Assert.Equal(3, users.Count(u => u.Role == UserRole.Employee));
         Assert.Equal(UserRole.Admin, users.Single(u => u.EmployeeNo == "admin").Role);
+        Assert.Equal(UserRole.Admin, users.Single(u => u.EmployeeNo == "admin2").Role);
         Assert.Equal(UserRole.Engineer, users.Single(u => u.EmployeeNo == "engineer").Role);
         Assert.Equal(UserRole.Employee, users.Single(u => u.EmployeeNo == "employee").Role);
 
-        // v2.1 部门（BU 近似）：employee 在 Production，engineer/admin 在 Facility。
+        // v2.1 部门（BU 近似）：多角色 × 多部门（Facility / Production / Logistics）。
         Assert.Equal("Production", users.Single(u => u.EmployeeNo == "employee").Department);
+        Assert.Equal("Logistics", users.Single(u => u.EmployeeNo == "employee2").Department);
+        Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "employee3").Department);
         Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "engineer").Department);
+        Assert.Equal("Production", users.Single(u => u.EmployeeNo == "engineer2").Department);
+        Assert.Equal("Logistics", users.Single(u => u.EmployeeNo == "engineer3").Department);
         Assert.Equal("Facility", users.Single(u => u.EmployeeNo == "admin").Department);
+        Assert.Equal("Production", users.Single(u => u.EmployeeNo == "admin2").Department);
         // Week19：种子账号带 PBKDF2 密码哈希，EmployeeNo 即登录名。
         Assert.All(users, u => Assert.StartsWith("PBKDF2$", u.PasswordHash));
 

@@ -1,6 +1,6 @@
-# OpsDesk 面试与作品集指南（Week24 作品化）
+# OpsDesk 面试与作品集指南（Week24 作品化 + 多角色丰富演示档）
 
-- 日期：2026-12-17
+- 日期：2026-12-17（2026-12-24 补充：8 个多角色/多部门演示账号与 `-RichDemo` 丰富演示档）
 - 用途：面试讲述、作品集项目摘要、简历项目 bullet、现场演示预案
 - 关联：[README](../README.md)、[business-analysis.md](business-analysis.md)、[architecture.md](architecture.md)、[ADR-0001–0004](adr/0001-core-backend.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)、[docs/demo/opsdesk-demo.mp4](demo/opsdesk-demo.mp4)
 
@@ -8,7 +8,7 @@
 
 ### 1.1 30 秒版本（自我介绍/简历筛选）
 
-> 我独立做了一个设备维保工单闭环平台 **OpsDesk**：.NET 10 + EF Core SQLite 后端，React 19 + Fluent UI 9 新版 Web 前端，覆盖报修、派单、High 高风险审批与关闭联动、重开重新审批、CSV 导出和 Power Automate Desktop 实时日报/清单/归档。核心和全解决方案共 104 / 220 个离线测试，Playwright E2E 30 项检查，CI 5 个 job（含前端构建与 Docker smoke）。项目是本地优先的：没有 M365 租户，所以我只把 Dataverse/Teams/Graph 作为 v0 附录和预研，不伪造云上结果。
+> 我独立做了一个设备维保工单闭环平台 **OpsDesk**：.NET 10 + EF Core SQLite 后端，React 19 + Fluent UI 9 新版 Web 前端，覆盖报修、派单、High 高风险审批与关闭联动、重开重新审批、CSV 导出和 Power Automate Desktop 实时日报/清单/归档；内置 8 个多角色/多部门演示账号（2 Admin / 3 Engineer / 3 Employee），可一键切换丰富演示档（24 条跨部门工单）。核心和全解决方案共 108 / 224 个离线测试，Playwright E2E 30 项检查，CI 5 个 job（含前端构建与 Docker smoke）。项目是本地优先的：没有 M365 租户，所以我只把 Dataverse/Teams/Graph 作为 v0 附录和预研，不伪造云上结果。
 
 ### 1.2 2 分钟版本（业务 → 架构 → 取舍 → 结果）
 
@@ -18,17 +18,17 @@
 >
 > **关键取舍**：High 且未闭环强制审批，最新审批不是 Approved 时关闭返回 409 子错误码（`approval_pending`/`approval_rejected`/`approval_missing`）；重开 High 自动新建 Pending，旧审批留作审计；High 降级取消 Pending；用 `Version` 乐观并发和 `TicketNumber` 重试避免静默覆盖/重号；写操作都是单次 `SaveChanges` 隐式事务，所以我没有为“显式事务”增加复杂度，而是补了失败原子性测试。
 >
-> **自动化与工程化**：为了让 PAD 消费实时数据，我没有让桌面流直连数据库，而是提供仅 Admin 可用的固定 10 列 UTF-8 BOM CSV 导出；PAD 两条流读同一份导出，`verify-pad-live.ps1` 自动校验 `PAD_LIVE: PASS`。Production 默认关闭演示种子和 OpenAPI/Scalar，登录按 IP 限流 5 次/分钟。
+> **自动化与工程化**：为了让 PAD 消费实时数据，我没有让桌面流直连数据库，而是提供仅 Admin 可用的固定 10 列 UTF-8 BOM CSV 导出；PAD 两条流读同一份导出，`verify-pad-live.ps1` 自动校验 `PAD_LIVE: PASS`。Production 默认关闭演示种子和 OpenAPI/Scalar，登录按 IP 限流默认 5 次/分钟（`Auth:LoginRateLimit:PermitLimit` 可配置；本地演示脚本设 100 以支持 8 个演示账号快速切换）。
 >
-> **结果和边界**：OpsDesk 104/104、全方案 220/220 测试，E2E 30 checks，CI 5 job 全绿，`run-local-demo.ps1` 一条命令自动构建前端/API、对账、导出。当前没有 M365/Entra 租户，所以 Dataverse/Teams/Graph 只做本地预研附录；SQLite 单机、JWT 无刷新/吊销、限流单实例、PAD 桌面手动、Docker 本机以 CI 为准，这些边界都写在文档里。
+> **结果和边界**：OpsDesk 108/108、全方案 224/224 测试，E2E 30 checks，CI 5 job 全绿，`run-local-demo.ps1` 一条命令自动构建前端/API、对账、导出（`-RichDemo` 切 24 条多角色数据）。当前没有 M365/Entra 租户，所以 Dataverse/Teams/Graph 只做本地预研附录；SQLite 单机、JWT 无刷新/吊销、限流单实例、PAD 桌面手动、Docker 本机以 CI 为准，这些边界都写在文档里。
 
 ### 1.3 5 分钟版本（配合视频/演示）
 
 1. **0:00–0:30 业务与闭环**：讲 AS-IS 四个痛点与 TO-BE 流程，强调规则（High 审批↔关闭、重开重新审批、降级取消）。
-2. **0:30–1:15 跑起来**：展示 `scripts/run-local-demo.ps1` 六步输出（自动构建前端/API、全新 SQLite 迁移/种子、`/demo.html` 与 `/app/` 200、对账 PASS、导出 8 行/10 列/BOM）与 `http://127.0.0.1:18090/app/`。
-3. **1:15–2:40 规则演示**：admin 登录 → Dashboard（High 未闭环 3 / 待审批 3 / 可见 8 / 已关闭 3）→ 打开 #1 → 关闭被 409 `approval_pending` → 带意见审批通过 → 关闭 → 重开 High 自动新建 Pending。说明 409 子错误码、版本并发与按钮禁用原因。
-4. **2:40–3:40 自动化与数据**：导出与报表页导出 CSV；PAD `TicketDailyReport`（6/2/2/2/3/5 + 6 行）与 `HighPriorityOpenTickets_Live`（10 列/3 行 1,5,7 + 归档）；`verify-pad-live.ps1` → `PAD_LIVE: PASS`。说明 PAD 是桌面手动，不假装自动。
-5. **3:40–5:00 工程化、边界与取舍**：架构与 ADR（为什么 OpsDesk 为核心、为什么 JWT+种子开关、为什么 CSV 导出、为什么本地优先/Docker/安全默认）；测试 104/220、E2E 30、CI 5 job；诚实边界与 Tenant Sprint。结尾可播 [演示视频](demo/opsdesk-demo.mp4) 对应片段。
+2. **0:30–1:15 跑起来**：展示 `scripts/run-local-demo.ps1` 六步输出（自动构建前端/API、全新 SQLite 迁移/种子、`/demo.html` 与 `/app/` 200、对账 PASS、导出 8 行/10 列/BOM）与 `http://127.0.0.1:18090/app/`；如面试官想看多角色，可加 `-RichDemo` 展示 24 条跨部门工单与 8 个演示账号（`MULTI_ROLE: PASS`）。
+3. **1:15–2:40 规则演示**：admin 登录 → Dashboard（High 未闭环 3 / 待审批 3 / 可见 8 / 已关闭 3）→ 打开 #1 → 关闭被 409 `approval_pending` → 带意见审批通过 → 关闭 → 重开 High 自动新建 Pending。说明 409 子错误码、版本并发与按钮禁用原因；可切换 `engineer3` / `employee2` / `admin2` 展示部门与本人范围（工程师只看本部门未闭环、员工只看自己、管理员看全部 24 条）。
+4. **2:40–3:40 自动化与数据**：导出与报表页导出 CSV；PAD `TicketDailyReport`（6/2/2/2/3/5 + 6 行）与 `HighPriorityOpenTickets_Live`（10 列/3 行 1,5,7 + 归档）；`verify-pad-live.ps1` → `PAD_LIVE: PASS`。说明 PAD 是桌面手动，不假装自动；PAD/E2E/视频证据均基于 base 档 8 条。
+5. **3:40–5:00 工程化、边界与取舍**：架构与 ADR（为什么 OpsDesk 为核心、为什么 JWT+种子开关、为什么 CSV 导出、为什么本地优先/Docker/安全默认）；测试 108/224、E2E 30、CI 5 job；诚实边界与 Tenant Sprint。结尾可播 [演示视频](demo/opsdesk-demo.mp4) 对应片段（base 档，未重录）。
 
 ## 2. 高频追问（20 题，诚实回答）
 
@@ -69,10 +69,10 @@
 ### 安全与运维
 
 **Q11. 为什么 Production 默认不写演示种子和 OpenAPI？本地怎么演示？**
-`admin/Admin#123` 这类演示账号写进生产是事故，接口文档也不应默认暴露。`Seed:DemoUsers` 与 `OpenApi:Enabled` 未配置时取 `Environment.IsDevelopment()`：Development 默认开，Production 默认关，只有显式 `true` 才开。本地 `run-local-demo.ps1` 与 `docker-compose.opsdesk.yml` 显式设置并注明“仅本地演示”，脚本退出恢复环境变量，启动日志打印开关状态但不输出密钥/口令。
+`admin/Admin#123` 等 8 个演示账号写进生产是事故，接口文档也不应默认暴露。`Seed:DemoUsers` 与 `OpenApi:Enabled` 未配置时取 `Environment.IsDevelopment()`：Development 默认开，Production 默认关，只有显式 `true` 才开。本地 `run-local-demo.ps1`、`start-opsdesk.ps1` 与 `docker-compose.opsdesk.yml` 显式设置并注明“仅本地演示”，脚本退出恢复环境变量，启动日志打印开关状态（含 `Seed:DemoProfile` 与限流阈值）但不输出密钥/口令。
 
 **Q12. 登录限流怎么做的？有什么边界？**
-ASP.NET Core 内置 Rate Limiter，对 `POST /api/auth/login` 按连接 IP 固定窗口 5 次/分钟，`QueueLimit=0`，超限 429 ProblemDetails `code=rate_limited` + `Retry-After`。不做永久锁定，避免被恶意锁账号。边界是内存单实例计数，没配置可信代理头，反向代理后可能同 IP；多实例/公网部署要换分布式限流并配置 `UseForwardedHeaders`。
+ASP.NET Core 内置 Rate Limiter，对 `POST /api/auth/login` 按连接 IP 固定窗口默认 5 次/分钟（`Auth:LoginRateLimit:PermitLimit` 可配置，`<=0` 回退 5），`QueueLimit=0`，超限 429 ProblemDetails `code=rate_limited` + `Retry-After`。不做永久锁定，避免被恶意锁账号。本地演示脚本显式设 100，方便 8 个演示账号快速切换（有专门测试验证 `PermitLimit=8` 时 8 账号均 200、第 9 次 429）；生产保持默认 5。边界是内存单实例计数，没配置可信代理头，反向代理后可能同 IP；多实例/公网部署要换分布式限流并配置 `UseForwardedHeaders`。
 
 **Q13. JWT 和口令是怎么保护的？还缺什么？**
 口令用 PBKDF2-HMACSHA256（随机 16 字节盐、10 万次迭代、32 字节密钥、固定时间比较）；JWT 为 HS256，校验 issuer/audience/签名/有效期（默认 60 分钟、30 秒时钟偏移），签名密钥 ≥32 字符，只从 User Secrets 或 `Jwt__SigningKey` 环境变量读取，不入库。缺口是刷新令牌/服务端吊销、HttpOnly Cookie/CSRF（当前前端与旧页都用 `sessionStorage`），以及无生产管理员 Bootstrap 流程；这些都写在边界里。
@@ -88,11 +88,11 @@ ASP.NET Core 内置 Rate Limiter，对 `POST /api/auth/login` 按连接 IP 固�
 **Q16. 为什么 PAD 不直接调 API，而用 CSV？PAD 手动怎么算自动化？**
 PAD 是桌面 GUI 流，处理 JWT/JSON/分页更脆也更难演示；API 导出固定 10 列 UTF-8 BOM CSV 是更窄、更可测的契约（`ExportTests` 8 个 + `PadCsvConsistencyTests` + E2E 都钉住表头/行数/BOM/过滤）。PAD 做它擅长的文件读写：日报与高优先级清单/归档，`verify-pad-live.ps1` 自动校验输出，`run-local-demo.ps1` 自动准备输入与对账。桌面 GUI 手动运行是诚实边界，不放进 CI 也不假装一键自动。
 
-**Q17. 测试怎么分层？为什么是 104/220 和 30 个 E2E？**
-`tests/OpsDesk.Tests` 104 个：服务规则与并发（TicketService 41、Reliability 9 等）、API 集成（Api 20、Auth 14、Export 8、OpsHardening 8、Migration 1、PadCsv 1）；其他项目保留 Maintenance 70、GraphDemo 12、TicketBot 34，合计 220。浏览器 E2E 30 checks 覆盖登录 → Dashboard → 筛选/空态 → 409 → 审批 → 关闭 → 重开 → CSV 下载校验 → 审批队列自动刷新 → 390px → 角色只读 → 无异常。E2E 依赖本机 Edge 不进 CI，CI 覆盖构建、测试、前端构建与容器冒烟。
+**Q17. 测试怎么分层？为什么是 108/224 和 30 个 E2E？**
+`tests/OpsDesk.Tests` 108 个：服务规则与并发（TicketService 41、Reliability 9 等）、API 集成（Api 20、Auth 14、Export 8、OpsHardening 9、Migration 1、PadCsv 1、RichDemoSeed 3）；其他项目保留 Maintenance 70、GraphDemo 12、TicketBot 34，合计 224。浏览器 E2E 30 checks（base 档 8 条）覆盖登录 → Dashboard → 筛选/空态 → 409 → 审批 → 关闭 → 重开 → CSV 下载校验 → 审批队列自动刷新 → 390px → 角色只读 → 无异常。E2E 依赖本机 Edge 不进 CI，CI 覆盖构建、测试、前端构建与容器冒烟。
 
 **Q18. 前端是怎么做得“像产品”的？**
-靠一致的设计 token 和完整状态，而不是堆功能：登录/过期/退出、App Shell 当前用户与角色、Dashboard KPI 与分布/待审批/近期、工单筛选排序分页、详情审批/时间线/版本/409 中文错误、审批队列自动刷新、报表导出与 PAD 步骤；加上 skeleton、空态、页面/操作错态、toast、确认弹窗、按钮禁用原因、`:focus-visible`、390px 卡片与抽屉。明确不做深色模式、国际化、拖拽看板、假数据图表、通知中心、SSO/聊天/Copilot。
+靠一致的设计 token 和完整状态，而不是堆功能：登录/过期/退出、App Shell 当前用户与角色、Dashboard KPI 与分布/待审批/近期、工单筛选排序分页、详情审批/时间线/版本/409 中文错误、审批队列自动刷新、报表导出与 PAD 步骤；登录页提供 8 个多角色/多部门演示账号一键填入（两列布局，1280×720 与 390px 无溢出）；加上 skeleton、空态、页面/操作错态、toast、确认弹窗、按钮禁用原因、`:focus-visible`、390px 卡片与抽屉。明确不做深色模式、国际化、拖拽看板、假数据图表、通知中心、SSO/聊天/Copilot。
 
 **Q19. 如果数据量变大/多实例/上云，架构要怎么改？**
 SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一索引保留；登录限流换分布式（Redis）并配置可信代理头；JWT 引入刷新令牌/吊销或接 Entra ID；导出改异步任务/对象存储或直接接 Dataverse/Power BI；前端按路由代码分割降低首包（当前约 605 kB）；加 OpenTelemetry 指标/追踪与集中日志；PAD 桌面流可逐步被 Power Automate 云流或定时任务替代，但保留 CSV 契约兼容。
@@ -129,15 +129,17 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
 
 | 项 | 数字 |
 | --- | --- |
-| OpsDesk 测试 / 全解决方案 | **104 / 220**（OpsDesk 104 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34） |
-| 浏览器 E2E | **30 checks**（Playwright + 本机 Edge） |
+| OpsDesk 测试 / 全解决方案 | **108 / 224**（OpsDesk 108 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34） |
+| 浏览器 E2E | **30 checks**（Playwright + 本机 Edge；base 档 8 条） |
 | CI jobs | **5**：Build/Test/Coverage、Teams Tab Build、OpsDesk Web Build、OpsDesk Docker Build/Smoke、Docker Build/Health Smoke |
-| 种子工单 | 8 条；High 未闭环 3（`#1/#5/#7`）；待审批 3；已关闭 3 |
-| 可见范围 | Admin 8 / Engineer 2 / Employee 4 |
-| CSV 导出 | 10 列固定表头、UTF-8 BOM、8 行、823 字节；文件名 `opsdesk-tickets-<yyyyMMdd>.csv` |
-| PAD 输出 | 日报 6/2/2/2/3/5 + 6 行明细（#2/#4/#5/#6/#7/#8）；高优先级 10 列/3 行（1,5,7）+ 归档 |
-| 演示脚本 | `run-local-demo.ps1` 6 步（STEP 1/6 自动构建前端）；`verify-pad-live.ps1` → `PAD_LIVE: PASS` |
-| 证据 | 10 张新版前端截图 `docs/images/opsdesk-web-*.png`；演示视频约 4 分 36 秒；PR #24；tag `v1.0-opsdesk` |
+| 演示账号 | **8 个**：2 Admin（`admin` Facility / `admin2` Production）、3 Engineer（`engineer` Facility / `engineer2` Production / `engineer3` Logistics）、3 Employee（`employee` Production / `employee2` Logistics / `employee3` Facility） |
+| 种子工单 | base 档 **8 条**；High 未闭环 3（`#1/#5/#7`）；待审批 3；已关闭 3；`-RichDemo` 为 **24 条**（Open 10 / InProgress 6 / Closed 8；High 12 / Medium 7 / Low 5；Facility 9 / Production 10 / Logistics 5；审批 6 Pending / 4 Approved / 1 Rejected） |
+| 可见范围（base） | Admin 8 / Engineer 2 / Employee 4；（rich：`admin`/`admin2` 24、`engineer3` 4、`employee2` 5 等按部门与本人） |
+| CSV 导出 | 10 列固定表头、UTF-8 BOM；base 8 行、823 字节（rich 24 行、2347 字节）；文件名 `opsdesk-tickets-<yyyyMMdd>.csv` |
+| PAD 输出 | 日报 6/2/2/2/3/5 + 6 行明细（#2/#4/#5/#6/#7/#8）；高优先级 10 列/3 行（1,5,7）+ 归档（仅 base 档） |
+| 演示脚本 | `run-local-demo.ps1` 6 步（STEP 1/6 自动构建前端；`-RichDemo` 走 `verify-rich-demo.ps1` 输出 `MULTI_ROLE: PASS`）；`verify-pad-live.ps1` → `PAD_LIVE: PASS` |
+| 限流 | 登录默认 5 次/分钟，`Auth:LoginRateLimit:PermitLimit` 可配置；本地演示脚本显式设 100 以支持 8 账号快速切换 |
+| 证据 | 10 张新版前端截图 `docs/images/opsdesk-web-*.png`；演示视频约 4 分 36 秒；PR #24；tag `v1.0-opsdesk`（多角色丰富演示档补充为 `v1.1-opsdesk`） |
 | 前端产物 | JS 604.75 kB（gzip 168.26 kB）、CSS 22.01 kB（Vite 提示 >500 kB 未拆包） |
 
 ## 6. 现场演示预案
@@ -147,6 +149,7 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
   2. 浏览器打开 `http://127.0.0.1:18090/app/`，点演示账号 admin 登录；
   3. 打开 #1 → 关闭 → 展示 409 `approval_pending` → 审批通过 → 关闭 → 重开 High 新建 Pending；
   4. 进入「导出与报表」展示 CSV 与 High+未闭环 / PAD 步骤。
+- **多角色加分（约 1 分钟）**：改用 `run-local-demo.ps1 -KeepRunning -RichDemo`（或 `start-opsdesk.cmd -RichDemo`），在登录页依次点 `admin2`（24 条、待审批 6）、`engineer3`（本部门未闭环 4 条）、`employee2`（仅自己 5 条），说明同一套规则在不同角色/部门下的范围收敛。
 - **回退 1**：若 Node 不可用或前端没构建，使用 `-SkipWebBuild` 或直接打开 `http://127.0.0.1:18090/demo.html`（旧版保底）。
 - **回退 2**：无法现场启动环境时播 [演示视频](demo/opsdesk-demo.mp4)；或用官方 CI/PR 记录展示 5 个 job 绿与 `/app/` 冒烟。
 - **PAD 展示**：展示 `docs/images/opsdesk-pad-daily-live.png`、`opsdesk-pad-high-live.png` 与 `verify-pad-live.ps1` 输出；明确 PAD 是桌面手动运行。
@@ -165,17 +168,17 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
 ### 8.1 简历 bullet（可直接使用，数字按当前仓库核对）
 
 - **OpsDesk — 设备维保工单闭环平台（个人项目）**
-  - 独立交付全栈工单闭环平台：.NET 10 Minimal API + EF Core SQLite + JWT/PBKDF2/RBAC 后端，React 19 + TypeScript + Vite 8 + Fluent UI 9 新版 Web 前端（`/app/`，保留 `/demo.html` 保底），覆盖报修→派单→High 审批↔关闭联动→重开→CSV 导出→PAD 实时日报/高优先级/归档；**104 个 OpsDesk / 220 个全方案离线测试、30 项 Playwright E2E、CI 5 个 job（含前端构建与 Docker smoke）全绿**。
+  - 独立交付全栈工单闭环平台：.NET 10 Minimal API + EF Core SQLite + JWT/PBKDF2/RBAC 后端，React 19 + TypeScript + Vite 8 + Fluent UI 9 新版 Web 前端（`/app/`，保留 `/demo.html` 保底），覆盖报修→派单→High 审批↔关闭联动→重开→CSV 导出→PAD 实时日报/高优先级/归档；内置 8 个多角色/多部门演示账号与 `-RichDemo` 24 条跨部门演示档；**108 个 OpsDesk / 224 个全方案离线测试、30 项 Playwright E2E、CI 5 个 job（含前端构建与 Docker smoke）全绿**。
   - 设计并实现 **High 审批↔关闭联动、重开重新审批、降级取消审批、`Version` 乐观并发、编号冲突重试、409 子错误码** 与失败原子性测试；审计写操作均为单次 `SaveChangesAsync` 隐式事务，不引入多余显式事务。
-  - 工程化与安全：**Docker 多阶段**（Node 构建前端→SDK 发布→非 root 运行时/healthcheck/数据卷）、Production 默认关闭演示种子与 OpenAPI/Scalar、登录按 IP 限流 429、随机临时密钥不落库；一键演示脚本自动构建前端与导出，PAD 实时链路自动校验 `PAD_LIVE: PASS`。
+  - 工程化与安全：**Docker 多阶段**（Node 构建前端→SDK 发布→非 root 运行时/healthcheck/数据卷）、Production 默认关闭演示种子与 OpenAPI/Scalar、登录按 IP 限流默认 5 次/分钟（可配置，本地脚本设 100）、随机临时密钥不落库；一键演示脚本自动构建前端与导出，PAD 实时链路自动校验 `PAD_LIVE: PASS`。
   - 本地优先与诚实边界：无 M365/Entra 租户，Dataverse/Teams/Graph 仅作 v0 附录与预研；产出架构文档、4 篇 ADR、演示视频（4 分 36 秒）、面试指南与完整边界声明。
 
 ### 8.2 作品集/README 摘要（约 100 字）
 
-> **OpsDesk** 是一个本地优先的设备维保工单闭环平台：报修 → 派单 → High 高风险审批 ↔ 关闭 → 重开/复审 → CSV 导出 → PAD 实时日报/高优先级/归档。.NET 10 + EF Core SQLite + JWT/RBAC 后端，React + Fluent UI 新版 Web 前端，Docker 多阶段与 5 job CI；104/220 测试、30 项 E2E、PAD 自动校验。无租户环境不伪造云上结果，边界全部如实记录。
+> **OpsDesk** 是一个本地优先的设备维保工单闭环平台：报修 → 派单 → High 高风险审批 ↔ 关闭 → 重开/复审 → CSV 导出 → PAD 实时日报/高优先级/归档。.NET 10 + EF Core SQLite + JWT/RBAC 后端，React + Fluent UI 新版 Web 前端，Docker 多阶段与 5 job CI；内置 8 个多角色/多部门演示账号与 24 条丰富演示档；108/224 测试、30 项 E2E、PAD 自动校验。无租户环境不伪造云上结果，边界全部如实记录。
 
 ### 8.3 链接清单（投递/作品集用）
 
-- 仓库：[github.com/miiikol/Test-Project-.NET-](https://github.com/miiikol/Test-Project-.NET-)（tag `v1.0-opsdesk`）
+- 仓库：[github.com/miiikol/Test-Project-.NET-](https://github.com/miiikol/Test-Project-.NET-)（tag `v1.0-opsdesk`；多角色丰富演示档补充为 `v1.1-opsdesk`）
 - 入口与演示：[README](../README.md)；视频：[docs/demo/opsdesk-demo.mp4](demo/opsdesk-demo.mp4)
 - 文档：[architecture.md](architecture.md)、[ADR-0001](adr/0001-core-backend.md)–[ADR-0004](adr/0004-local-first-docker-security.md)、[opsdesk-web.md](opsdesk-web.md)、[opsdesk-ops.md](opsdesk-ops.md)、[opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[business-analysis.md](business-analysis.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)

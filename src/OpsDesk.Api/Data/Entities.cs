@@ -76,7 +76,7 @@ public sealed class MntTicket
 {
     public Guid Id { get; set; } = Guid.NewGuid();
 
-    /// <summary>业务编号，对应样例 CSV 的 ticketId（1–8）。</summary>
+    /// <summary>业务编号，对应样例 CSV 的 ticketId（基础演示档 1–8；丰富演示档追加 9–24）。</summary>
     public int TicketNumber { get; set; }
 
     public string Title { get; set; } = string.Empty;

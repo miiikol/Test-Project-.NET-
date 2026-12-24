@@ -4,11 +4,12 @@
 - 范围：OpsDesk 实时导出 → `exports\opsdesk-tickets.csv` → Power Automate Desktop 两条流 → 日报 + 高优先级清单 + 归档 → `verify-pad-live.ps1` 验收
 - 关联：[business-analysis.md](business-analysis.md) §6.1（字段映射）、[dataverse-prototype.md](dataverse-prototype.md) §6.1（导出契约）、[pad-excel-flow.md](pad-excel-flow.md)（Week14 Excel v1 历史流）
 - 边界：无 M365 租户；PAD 仍是本机桌面 GUI 流，由人在 Power Automate 控制台手动运行，不放入 CI，也不由脚本自动触发。
+- **base 档约束（Week24 补充）**：本文所有数字（导出 8 行、日报 6/2/2/2/3/5 + 6 行、高优先级 1,5,7、归档）均基于 **base 档 8 条**种子。`run-local-demo.ps1 -RichDemo` 会导出 24 行，不适用于 PAD 对账与 `verify-pad-live.ps1` 校验；做 PAD 端到端演示前请使用默认的 base 模式（重新生成全新 DB 与导出）。
 
 ## 1. 数据流
 
 ```text
-PowerShell: scripts/run-local-demo.ps1（全新临时 DB + 8 条种子 + 临时 JWT 密钥）
+PowerShell: scripts/run-local-demo.ps1（默认 base 档：全新临时 DB + 8 条种子 + 临时 JWT 密钥）
   → STEP 4/5: PAD CSV ↔ API 高优先级未闭环对账（1,5,7）
   → STEP 5/5: admin 登录 JWT → GET /api/exports/tickets.csv
       → exports\opsdesk-tickets.csv（UTF-8 BOM，10 列，8 行；exports/ 已忽略不入库）
@@ -100,7 +101,7 @@ PAD_LIVE: PASS
 
 - **PAD 是桌面 GUI 流**：两条流由人工在 Power Automate 控制台运行；`run-local-demo.ps1` 只负责起 API、对账与导出，不触发 PAD，不伪装成“一条命令全自动”；`verify-pad-live.ps1` 自动验收输出文件。
 - **日期/文件名硬编码**：PAD 流中 `ReportDate=2026-12-13` 与输出文件名固定；每天运行需改为变量/表达式。
-- **全量导出**：`GET /api/exports/tickets.csv` 导出全部 8 条种子工单，日期/状态过滤在 PAD 内完成（导出接口本身支持 `status`/`priority`/`department` 参数，可按需扩展脚本参数）。
+- **全量导出**：`GET /api/exports/tickets.csv` 在 base 档导出全部 8 条种子工单（rich 档为 24 条，不用于本 PAD 链路），日期/状态过滤在 PAD 内完成（导出接口本身支持 `status`/`priority`/`department` 参数，可按需扩展脚本参数）。
 - **数据可复现性**：仅在全新 DB/种子下保证 6/3/5 与 1,5,7；在工作台修改过工单后需重新运行 `run-local-demo.ps1`。
 - **归档目录**：`archive` 需存在；PAD 复制+重命名遇到同名文件按流设置覆盖。
 - **不进 CI / 无租户**：PAD GUI 与本地 `exports/` 不进入 CI；整个链路不依赖 M365/Power Platform 云环境。

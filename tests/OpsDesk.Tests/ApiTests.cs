@@ -532,11 +532,13 @@ public sealed class ApiTests
         Assert.Equal(["employee"], employeeUsers.Select(u => u.EmployeeNo).ToArray());
 
         var engineerUsers = (await engineer.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
-        Assert.Equal(["admin", "engineer"], engineerUsers.Select(u => u.EmployeeNo).ToArray());
+        Assert.Equal(["admin", "employee3", "engineer"], engineerUsers.Select(u => u.EmployeeNo).ToArray());
         Assert.All(engineerUsers, u => Assert.Equal("Facility", u.Department));
 
         var adminUsers = (await admin.GetFromJsonAsync<List<UserDto>>("/api/users", JsonOptions))!;
-        Assert.Equal(["admin", "employee", "engineer"], adminUsers.Select(u => u.EmployeeNo).ToArray());
+        Assert.Equal(
+            ["admin", "admin2", "employee", "employee2", "employee3", "engineer", "engineer2", "engineer3"],
+            adminUsers.Select(u => u.EmployeeNo).ToArray());
     }
 
     [Fact]

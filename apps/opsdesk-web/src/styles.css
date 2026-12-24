@@ -1681,22 +1681,38 @@ code {
 
 .demo-accounts {
   margin-top: 4px;
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
 
 .demo-accounts-title {
+  grid-column: 1 / -1;
   font-size: 11.5px;
   color: #91a9bf;
   margin-bottom: 2px;
 }
 
+.demo-accounts-note {
+  grid-column: 1 / -1;
+  font-size: 10.5px;
+  line-height: 1.55;
+  color: #91a9bf;
+  margin-top: 2px;
+}
+
+.demo-accounts-note code {
+  font-size: 10px;
+  background: rgba(255, 255, 255, 0.1);
+  border-radius: 4px;
+  padding: 1px 4px;
+}
+
 .demo-account {
   display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
   width: 100%;
   text-align: left;
   font: inherit;
@@ -1705,7 +1721,7 @@ code {
   border: 1px solid rgba(255, 255, 255, 0.12);
   color: #e6eef7;
   border-radius: 9px;
-  padding: 8px 10px;
+  padding: 6px 9px;
   transition: background 0.15s ease;
 }
 
@@ -1729,9 +1745,9 @@ code {
 }
 
 .demo-account-desc {
-  font-size: 11px;
+  font-size: 10.5px;
   color: #a9bfd3;
-  text-align: right;
+  text-align: left;
 }
 
 .login-legacy-link {

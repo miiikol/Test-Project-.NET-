@@ -58,7 +58,7 @@ public sealed class MigrationTests
 
                 // 迁移后的空库可直接写入种子
                 PrototypeSeeder.Seed(db);
-                Assert.Equal(3, await db.Users.CountAsync());
+                Assert.Equal(8, await db.Users.CountAsync());
                 Assert.Equal(8, await db.Tickets.CountAsync());
                 Assert.Equal(3, await db.Approvals.CountAsync());
                 Assert.All(await db.Users.ToListAsync(), u => Assert.StartsWith("PBKDF2$", u.PasswordHash));

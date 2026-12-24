@@ -1,4 +1,4 @@
-# OpsDesk 本地核心 v2.8（.NET 10 + EF Core SQLite + React Web 前端，作品化收口）
+# OpsDesk 本地核心 v2.9（.NET 10 + EF Core SQLite + React Web 前端，多角色丰富演示档）
 
 > 边界：无 M365/Entra 租户，不创建云端 Dataverse 环境；OpsDesk 核心由本地 Dataverse 原型升级而来
 > （Week20 统一改名为 `src/OpsDesk.Api` + `tests/OpsDesk.Tests`，数据库文件 `opsdesk.db`），把
@@ -11,6 +11,7 @@
 > v2.6（Week21/Week22 / 运维与安全加固）补充了 **PAD 实时导出脚本与校验（Week21，见 [opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)）、`Seed:DemoUsers` 与 `OpenApi:Enabled` 安全开关（Production 默认关闭）、登录按 IP 限流（5 次/分钟，429 `rate_limited`）、事务边界审计结论（单次 SaveChanges 隐式事务）与 OpsDesk 容器化（`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`，见 [opsdesk-ops.md](opsdesk-ops.md)）**。
 > v2.7（Week23 / 新版 Web 前端）补充了 **`apps/opsdesk-web`（React 19 + TypeScript + Vite 8 + Fluent UI 9）构建产物由 API 同源托管在 `/app/`（hash 路由、`/app` → `/app/` 精确重定向、保留 `/demo.html` 保底），见 [opsdesk-web.md](opsdesk-web.md)**。
 > v2.8（Week24 / 作品化收口）补充了 **`run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动构建前端并校验 `/app/` 200，修复干净克隆体验）；新增架构文档、ADR 0002–0004、演示脚本与视频、面试指南与简历 bullet**（[architecture.md](architecture.md)、[ADR](adr/0001-core-backend.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)、[interview-guide.md](interview-guide.md)）。
+> v2.9（Week24 补充 / 多角色丰富演示档）补充了 **演示账号扩至 8 个（2 Admin / 3 Engineer / 3 Employee，覆盖 Facility / Production / Logistics）、新增 `Seed:DemoProfile=rich` 追加 `#9–#24` 共 24 条跨部门工单、登录限流改为 `Auth:LoginRateLimit:PermitLimit` 可配置（默认仍 5 次/分钟，本地演示脚本设 100）、`/app/` 登录页 8 账号一键填入、`scripts/verify-rich-demo.ps1` 与 `RichDemoSeedTests`**；base 8 条基线不变（PAD/视频/截图仍以 base 为准）。
 > **不是生产实现，也不是云端 Dataverse 替代品。**
 
 ## 1. 设计摘要
@@ -26,9 +27,9 @@
 - 工作台（v2.3/v2.4/v2.5）：`src/OpsDesk.Api/wwwroot/demo.html` 原生静态页（不引框架），带登录框；JWT 存 `sessionStorage`，请求自动带 Bearer；由 `UseStaticFiles` 提供，`/` 重定向到 `/demo.html`；v2.5 增加仪表概览、角色说明与 Admin「导出 CSV」按钮。
 - 新版 Web 前端（v2.7，Week23）：`apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，`base=/app/`）；开发时 Vite 5174 将 `/api`、`/health` 代理到 `http://127.0.0.1:18090`；`npm run build` 输出到 `src/OpsDesk.Api/wwwroot/app`（gitignore），API 同源托管 `/app/`；hash 路由 `#/login`、`#/dashboard`、`#/tickets`、`#/tickets/:id`、`#/approvals`、`#/reports`；`/app` 精确路径 302 到 `/app/`（避免 `MapGet("/app")` 同时匹配 `/app/` 的重定向循环）；`/demo.html` 保留保底。详见 [opsdesk-web.md](opsdesk-web.md)。
 - OpenAPI / Scalar（v2.5，v2.6 加开关）：`AddOpenApi` + `MapOpenApi`（`/openapi/v1.json`）与 `MapScalarApiReference`（`/scalar/v1`），文档声明 `Bearer`（HTTP bearer / JWT）安全方案；**v2.6 起由 `OpenApi:Enabled`（env `OpenApi__Enabled`）控制，Development 默认开启、Production 默认关闭**，仅显式 `true` 时映射；`/api/*` 仍要求 Bearer。
-- 安全开关与限流（v2.6）：`Seed:DemoUsers`（env `Seed__DemoUsers`）控制是否写入演示账号/8 条种子（Development 默认 true，Production 默认 false）；`POST /api/auth/login` 按 IP 固定窗口限流（5 次/分钟，超限 429 ProblemDetails `code=rate_limited` + `Retry-After`）；`scripts/run-local-demo.ps1` 显式开启两项开关（仅本地演示）；详见 [opsdesk-ops.md](opsdesk-ops.md)。
+- 安全开关与限流（v2.6/v2.9）：`Seed:DemoUsers`（env `Seed__DemoUsers`）控制是否写入演示账号/基线种子（Development 默认 true，Production 默认 false）；`Seed:DemoProfile`（env `Seed__DemoProfile`，默认 `base`，可选 `rich`）控制是否追加 `#9–#24` 共 16 条跨部门工单；`POST /api/auth/login` 按 IP 固定窗口限流（默认 5 次/分钟，可用 `Auth:LoginRateLimit:PermitLimit` 覆盖；超限 429 ProblemDetails `code=rate_limited` + `Retry-After`）；`scripts/run-local-demo.ps1` 与 `start-opsdesk.ps1` 显式开启本地演示开关并把限流调到 100（仅本地演示，便于快速切换 8 个演示账号）；详见 [opsdesk-ops.md](opsdesk-ops.md)。
 - CSV 导出（v2.5）：`GET /api/exports/tickets.csv`（仅 Admin；`status`/`priority`/`department` 过滤；固定 10 列表头 + UTF-8 BOM + `Content-Disposition` 附件名），字段 ↔ KPI/PAD 映射见 [business-analysis.md](business-analysis.md) §6.1。
-- 一键演示（v2.3/v2.4）：`scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，登录后完成 PAD 对账）。
+- 一键演示（v2.3/v2.4/v2.9）：`scripts/run-local-demo.ps1`（自动生成临时 JWT 密钥，登录后完成 PAD 对账；`-RichDemo` 切换丰富演示档并运行 `scripts/verify-rich-demo.ps1` 输出 `MULTI_ROLE: PASS`）。
 
 ## 2. 表与关系
 
@@ -60,17 +61,24 @@ Choice 取值：`mnt_Status` = `Open / InProgress / Closed`；`mnt_Priority` = `
 
 ## 3. 种子数据
 
-- 3 个开发账号（`mnt_EmployeeNo` 兼 JWT 登录名；口令由 PBKDF2 哈希保存，开发口令见 README，仅本地演示）：
-  - `employee`（张伟，Employee，部门 **Production**；口令 `Employee#123`）
-  - `engineer`（李强，Engineer，部门 **Facility**；口令 `Engineer#123`）
-  - `admin`（王敏，Admin，部门 **Facility**；口令 `Admin#123`）
-- 8 条工单与 `samples/powerplatform/tickets.csv` 对齐（编号 1–8，标题/设备/状态/优先级/时间一致）；报修人分散到三个账号，便于演示部门范围：
+- **8 个多角色/多部门演示账号**（`mnt_EmployeeNo` 兼 JWT 登录名；口令由 PBKDF2 哈希保存，开发口令见 README，仅本地演示）：
+  - 管理员：`admin`（王敏，Admin，**Facility**，`Admin#123`）、`admin2`（赵磊，Admin，**Production**，`Admin2#123`）
+  - 工程师：`engineer`（李强，Engineer，**Facility**，`Engineer#123`）、`engineer2`（陈静，Engineer，**Production**，`Engineer2#123`）、`engineer3`（刘洋，Engineer，**Logistics**，`Engineer3#123`）
+  - 员工：`employee`（张伟，Employee，**Production**，`Employee#123`）、`employee2`（孙丽，Employee，**Logistics**，`Employee2#123`）、`employee3`（周杰，Employee，**Facility**，`Employee3#123`）
+  - 同一组账号同时存在于 base 与 rich 两档；`EnsureDemoUsers` 按 `EmployeeNo` 幂等补齐（旧本地库升级后会补上新增账号）。
+- **基础档（默认 `Seed__DemoProfile=base`）：8 条工单**与 `samples/powerplatform/tickets.csv` 对齐（编号 1–8，标题/设备/状态/优先级/时间一致）；报修人沿用原 3 个账号，便于演示部门范围，并作为 PAD 对账/E2E/演示视频/截图的稳定基线：
   - `#1`、`#5`、`#7`：employee 报修（Production）、High + Open → `ApprovalRequired = true`，各生成 1 条 `Pending` 审批（审批人 `admin`）；
   - `#2`、`#6`：engineer 报修（Facility）、InProgress，负责人 `engineer`；
   - `#3`：employee 报修、Closed（High，不触发审批）；
   - `#4`、`#8`：admin 报修（Facility）、Closed（Low）；
   - 同步写入 `Created` / `Assigned` / `StatusChanged` / `Closed` 历史记录；
   - v2.1：`mnt_Ticket.mnt_Department` 在创建时取报修人部门（Production / Facility），后续报修人部门变化不影响已有工单的归属范围。
+- **丰富演示档（`Seed__DemoProfile=rich`）：在 8 条基线上追加 `#9–#24` 共 16 条**，合计 **24 条**跨部门工单：
+  - 状态：Open 10 / InProgress 6 / Closed 8；优先级：High 12 / Medium 7 / Low 5；部门：Facility 9（`#2/#4/#6/#8/#9–#13`）/ Production 10（`#1/#3/#5/#7/#14–#19`）/ Logistics 5（`#20–#24`）；
+  - 报修人：employee3 负责 Facility `#9–#13`，employee 负责 Production `#14–#19`，employee2 负责 Logistics `#20–#24`；负责人分别匹配 `engineer` / `engineer2` / `engineer3`，审批人分别匹配 `admin` / `admin2`；
+  - 审批：Pending 共 6（base `#1/#5/#7` + rich `#9/#14/#16`）、Approved 4（`#10/#13/#18/#23`）、Rejected 1（`#20`，可演示重新发起审批）；High 工单均 `ApprovalRequired=true` 且带审批记录；非 High 无审批；
+  - 角色范围示例（rich）：`admin/admin2` 24 条；`engineer` 5 条（`2,6,9,10,11`）；`engineer2` 7 条（`1,5,7,14,15,16,17`）；`engineer3` 4 条（`20,21,22,24`）；`employee` 10 条；`employee2` 5 条（`20–24`）；`employee3` 5 条（`9–13`）；
+  - 历史/审批时间线完整写入（创建、分配、InProgress、审批通过/驳回、关闭），满足 BR-01/BR-02；`SeedRichDemo` 幂等（已有 `TicketNumber > 8` 时直接返回）。
 
 ## 4. 业务规则与服务层（v2.2 / v2.3 / v2.4）
 
@@ -338,21 +346,32 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"priority":"Medium"}'
 ```
 
-## 12. 测试与规则映射（104 个测试）
+## 12. 测试与规则映射（108 个测试）
 
 | 测试文件 | 数量 | 覆盖 |
 | --- | --- | --- |
-| `ModelTests` | 2 | 四张表名、两个 User→Ticket 外键与 Restrict/SetNull 删除行为、Ticket/Approval 的 Restrict；种子 3 用户（含 PBKDF2 哈希）+ 8 工单 + 3 待审批 + 部门（含工单归属部门）+ InProgress/Closed 约束 |
+| `ModelTests` | 2 | 四张表名、两个 User→Ticket 外键与 Restrict/SetNull 删除行为、Ticket/Approval 的 Restrict；种子 8 用户（2 Admin / 3 Engineer / 3 Employee，跨 Facility / Production / Logistics，含 PBKDF2 哈希）+ 8 工单 + 3 待审批 + 部门（含工单归属部门）+ InProgress/Closed 约束 |
 | `TicketServiceTests` | 41 | BR-01/02/03；v2.1 部门范围（跨部门/本部门 Closed 的详情/历史/审批/写操作 403、Employee 代建 403、报修人部门变更不导致工单范围漂移）、字段级权限（Title/Device 可改、Priority 403、Closed Title 409）、审批↔关闭联动（Pending/Rejected 409、Approved 可关闭）、Rejected 重发审批（仅 Admin，重复/无需审批 409）、High 降级取消审批（Cancelled + 历史 + 普通关闭、Engineer 降级 403）、审批通过与驳回/重复审批、简化 BR-04 重开、范围查询；v2.3 新增 `GetUsers` 范围（Employee 自己 / Engineer 本部门 / Admin 全部）。（**41 个原业务断言不变**） |
-| `ApiTests` | 20 | `/health` 匿名、缺少 Bearer 401、三种身份登录后列表范围（8/4/2）、字段权限 API、High 创建→关闭 409→审批→关闭、Rejected→重发→审批→关闭 E2E、降级取消审批→关闭 E2E、跨部门详情/历史/审批/写操作 403、创建→分配→InProgress→关闭全流程、规则错误码 400/403/409；v2.2：重开 High 需重新审批 E2E、重开 Medium 直接关闭、同版本并发一个 200 一个 409 无静默覆盖、并发创建编号唯一、关闭 409 细分错误码；v2.3：`/api/users` 范围收窄、`/demo.html` 静态页内容、`/` 重定向（Week19 仅把认证 helper 从 `X-Demo-User` 适配为真实登录 Bearer，业务断言保留）；v2.7（Week23）：`GET /app` 302 重定向到 `/app/` |
+| `ApiTests` | 20 | `/health` 匿名、缺少 Bearer 401、三种身份登录后列表范围（8/4/2，base 档）、字段权限 API、High 创建→关闭 409→审批→关闭、Rejected→重发→审批→关闭 E2E、降级取消审批→关闭 E2E、跨部门详情/历史/审批/写操作 403、创建→分配→InProgress→关闭全流程、规则错误码 400/403/409；v2.2：重开 High 需重新审批 E2E、重开 Medium 直接关闭、同版本并发一个 200 一个 409 无静默覆盖、并发创建编号唯一、关闭 409 细分错误码；v2.3：`/api/users` 范围收窄（v2.9 起 8 账号，Facility 部门为 admin/employee3/engineer）、`/demo.html` 静态页内容、`/` 重定向（Week19 仅把认证 helper 从 `X-Demo-User` 适配为真实登录 Bearer，业务断言保留）；v2.7（Week23）：`GET /app` 302 重定向到 `/app/` |
 | `AuthTests` | 14 | Week19：admin/employee/engineer 登录与 JWT claims（sub/Name/Role/department/issuer/audience）、错误密码/未知用户 401 `invalid_credentials`、缺失参数 400、无 token 401 + `WWW-Authenticate`、仅 `X-Demo-User` 401、篡改/过期 token 401、Token 身份优于演示头（Employee 仅 4 条）、Employee 审批 403、Engineer 关闭 403、工作台登录契约（登录框/sessionStorage/Authorization/Bearer/`approval_pending`/无 `X-Demo-User`）、PBKDF2 哈希与校验；Week20：工作台产品化契约（`overview` 仪表、`stat-*`、`btn-export`、导出接口引用、过期提示、无外部脚本） |
 | `ExportTests` | 8 | Week20 新增：导出无 token 401 + `WWW-Authenticate`；Employee/Engineer 403 `forbidden`；Admin 200（`text/csv; charset=utf-8`、`Content-Disposition` 附件名、UTF-8 BOM、10 列表头、8 行按 ticketId 排序、Closed 工单 `closedAt`/`closedBy`、未关闭为空）；`status`/`priority`/`department` 过滤；High+Open 与 PAD 期望 `1,5,7` 一致；含逗号/引号标题的 CSV 转义保持 10 列；`/openapi/v1.json` 匿名 200 且含 `Bearer`/JWT/登录与导出路径；`/scalar/v1` 匿名 200 HTML |
-| `MigrationTests` | 1 | 空库 `MigrateAsync` 建四表、唯一索引（`IX_mnt_User_mnt_EmployeeNo` / `IX_mnt_Ticket_mnt_TicketNumber`）、`mnt_Version` 列、`mnt_PasswordHash` 列、外键删除行为（RESTRICT / SET NULL），且迁移后可写入种子（3 用户/8 工单/3 审批，用户哈希以 `PBKDF2$` 开头） |
+| `MigrationTests` | 1 | 空库 `MigrateAsync` 建四表、唯一索引（`IX_mnt_User_mnt_EmployeeNo` / `IX_mnt_Ticket_mnt_TicketNumber`）、`mnt_Version` 列、`mnt_PasswordHash` 列、外键删除行为（RESTRICT / SET NULL），且迁移后可写入种子（8 用户/8 工单/3 审批，用户哈希以 `PBKDF2$` 开头） |
 | `ReliabilityTests` | 9 | v2.2 重开策略（High 重开新建 Pending 并拦截关闭、旧审批保留审计、审批后可关闭；Medium 直接关闭；High 重开 InProgress 无负责人被 BR-02 拒）；乐观并发（过期 version 409 不覆盖、两个 DbContext 并发更新一个成功一个并发异常）；并发创建（4 并发不重复编号）；关闭 409 细分（pending/rejected/missing） |
 | `PadCsvConsistencyTests` | 1 | PAD Excel 流输出 CSV（`#1/#5/#7`）与 admin 调 API `High + 未闭环` 结果一致，随 `dotnet test` / CI 自动执行 |
-| `OpsHardeningTests` | 8 | Week22 新增：Production 默认不写演示账号（admin 登录 401 `invalid_credentials`）；`Seed:DemoUsers=true` 时写入并可登录见 8 条；Development 默认种子；Production 默认 `/openapi/v1.json` 与 `/scalar/v1` 均 404 且 `/health` 仍 200；`OpenApi:Enabled=true` 时文档 200 含 `OpsDesk API`/`securitySchemes`、Scalar 200；Development 下 `OpenApi:Enabled=false` 关闭；登录限流 5 次/分钟后第 6 次 429 ProblemDetails `rate_limited` + `Retry-After`；关闭 Pending High 失败后 Version/Status/ClosedAt/History/Approval 均未变（单次 SaveChanges 原子性） |
+| `OpsHardeningTests` | 9 | Week22 新增：Production 默认不写演示账号（admin 登录 401 `invalid_credentials`）；`Seed:DemoUsers=true` 时写入并可登录见 8 条；Development 默认种子；Production 默认 `/openapi/v1.json` 与 `/scalar/v1` 均 404 且 `/health` 仍 200；`OpenApi:Enabled=true` 时文档 200 含 `OpsDesk API`/`securitySchemes`、Scalar 200；Development 下 `OpenApi:Enabled=false` 关闭；登录限流 5 次/分钟后第 6 次 429 ProblemDetails `rate_limited` + `Retry-After`；关闭 Pending High 失败后 Version/Status/ClosedAt/History/Approval 均未变（单次 SaveChanges 原子性）；v2.9 新增 `Auth:LoginRateLimit:PermitLimit=8` 可配置且 8 个演示账号全部可登录、第 9 次 429 |
+| `RichDemoSeedTests` | 3 | v2.9 新增：`SeedRichDemo` 在 base 上追加 16 条（合计 24；状态 10/6/8、优先级 12/7/5、部门 9/10/5；审批 11 条：6 Pending / 4 Approved / 1 Rejected；High 需审批、非 High 无审批；InProgress 有负责人、Closed 有 ClosedAt/Closed 历史；幂等）；角色范围（admin/admin2 24、engineer 5、engineer2 7、engineer3 4、employee 10、employee2 5、employee3 5），Production/Logistics 的 `/api/users` 部门收窄；`Seed:DemoProfile=rich` 的 API 集成（admin2 24 条、#10 Approved、#20 Rejected、engineer3 4 条、employee2 5 条） |
 
 ## 13. 本机冒烟记录
+
+### Week24 补充（v2.9 / 多角色丰富演示档）
+
+- 种子：`PrototypeSeeder` 扩至演示账号 8 个（2 Admin / 3 Engineer / 3 Employee）；`SeedRichDemo` 追加 `#9–#24`（合计 24 条：Open 10 / InProgress 6 / Closed 8；High 12 / Medium 7 / Low 5；Facility 9 / Production 10 / Logistics 5；审批 6 Pending / 4 Approved / 1 Rejected）。
+- 脚本：`scripts/run-local-demo.ps1 -RichDemo -KeepRunning`（退出码 0）：STEP 3 `profile=rich`；STEP 5 `verify-rich-demo.ps1` → `PASS: admin (all): 24 tickets`、状态/优先级/部门分布与审批/角色范围逐项 PASS、`MULTI_ROLE: PASS`；STEP 6 `EXPORT: ... (rows=24, cols=10, bytes=2347, bom=true)`、`EXPORT: PASS`、`SEED_PROFILE: rich`。
+- 默认模式（base）回归：`run-local-demo.ps1` 仍 `RECONCILE: PASS`（`1,5,7`）、`EXPORT: EXEC (rows=8, cols=10, bytes=823, bom=true)`、`EXPORT: PASS`；`verify-pad-live.ps1` 仍 `PAD_LIVE: PASS`。
+- 浏览器 UI 抽检（Playwright + 本机 Edge，1280×720 与 390×844）：登录页 8 账号两列布局无溢出（8 个 `.demo-account` 按钮，`scrollHeight=720`）；`employee2` 登录可见 5 条、`engineer3` 可见 4 条、`admin2` 可见 24 条且审批队列 6 条；390px 登录/仪表盘无横向溢出。
+- 测试：`tests/OpsDesk.Tests` **108/108**（新增 `RichDemoSeedTests` 3 + 可配置限流 1）、全解决方案 **224/224**；登录限流默认仍 5 次/分钟，本地演示脚本显式设 100；`Auth__LoginRateLimit__PermitLimit=8` 测试验证 8 账号全部可登录、第 9 次 429。
+- 前端：登录页 `DEMO_ACCOUNTS` 扩至 8 个多角色/多部门按钮与 `-RichDemo` 提示；`npm run build` 通过（CSS 22.24 kB / JS 605.65 kB，仍 >500 kB 未拆包）。
+- 边界：演示视频/10 张前端截图与 PAD 输出仍对应 base 8 条基线，未重录；rich 仅用于多角色/多部门演示，不改业务规则与导出列契约。
 
 ### Week24（2026-12-16，v2.8 / 作品化收口）
 
@@ -542,7 +561,7 @@ PASS: PAD CSV and API High+unclosed match expected 1,5,7
 
 ## 14. 与云端 Dataverse 的差异 / 已知限制
 
-- **认证（v2.4 已升级）**：已从 `X-Demo-User` 演示头切换为真实 **PBKDF2 密码哈希 + JWT Bearer**（复用 Maintenance.Api 的 JwtOptions/JwtTokenService/IPasswordHasher/AuthService 思路）；`POST /api/auth/login` 使用 `EmployeeNo` 作登录名；所有受保护端点从 claims 取用户 Guid。仍**不是**生产级方案：没有 Entra ID/SSO、刷新令牌、服务端吊销/登出、登录限流与失败锁定（可后续补）；工作台把 token 放 `sessionStorage` 是本地演示选择（生产需评估 HttpOnly Cookie/CSRF/XSS）。云端应使用 Entra ID + 安全角色。
+- **认证（v2.4 已升级）**：已从 `X-Demo-User` 演示头切换为真实 **PBKDF2 密码哈希 + JWT Bearer**（复用 Maintenance.Api 的 JwtOptions/JwtTokenService/IPasswordHasher/AuthService 思路）；`POST /api/auth/login` 使用 `EmployeeNo` 作登录名；所有受保护端点从 claims 取用户 Guid。仍**不是**生产级方案：没有 Entra ID/SSO、刷新令牌、服务端吊销/登出与失败锁定（Week22 已补按 IP 登录限流，默认 5 次/分钟且可配置、内存单实例）；工作台把 token 放 `sessionStorage` 是本地演示选择（生产需评估 HttpOnly Cookie/CSRF/XSS）。云端应使用 Entra ID + 安全角色。
 - **规则载体**：规则写在应用服务层；云端应优先用 Dataverse Business Rule / 计算列 / 插件 / Power Automate，并按需配合安全角色；字段级权限可由列级安全 + 表单脚本/命令实现。
 - **删除行为**：SQLite 用 `Restrict` / `SetNull` 近似 Dataverse 的 Restrict / Remove Link；`Cascade` 未使用（保护审计轨迹）。
 - **角色范围**：用 `mnt_Ticket.mnt_Department`（创建时取报修人 `mnt_User.mnt_Department`）文本做部门近似（Engineer 仅本部门 Open/InProgress），没有真正的 Business Unit 实体、父子 BU 层级与记录共享。`/api/users` 已在 v2.3 收窄（Employee 自己 / Engineer 本部门 / Admin 全部），但同样基于文本部门。

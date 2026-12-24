@@ -710,7 +710,7 @@ public sealed class TicketServiceTests
 
         var users = await test.Service.GetUsersAsync(engineer.Id);
 
-        Assert.Equal(["admin", "engineer"], users.Select(u => u.EmployeeNo).ToArray());
+        Assert.Equal(["admin", "employee3", "engineer"], users.Select(u => u.EmployeeNo).ToArray());
         Assert.All(users, u => Assert.Equal("Facility", u.Department));
     }
 
@@ -722,6 +722,8 @@ public sealed class TicketServiceTests
 
         var users = await test.Service.GetUsersAsync(admin.Id);
 
-        Assert.Equal(["admin", "employee", "engineer"], users.Select(u => u.EmployeeNo).ToArray());
+        Assert.Equal(
+            ["admin", "admin2", "employee", "employee2", "employee3", "engineer", "engineer2", "engineer3"],
+            users.Select(u => u.EmployeeNo).ToArray());
     }
 }
