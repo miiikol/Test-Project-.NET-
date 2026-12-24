@@ -22,7 +22,7 @@ const PAD_STEPS = [
     title: '1. 生成全新导出（本地脚本）',
     code: 'powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1',
     description:
-      '构建并启动 OpsDesk.Api（全新临时 DB + 8 条种子）→ admin JWT 登录 → 导出 exports\\opsdesk-tickets.csv（10 列 / 8 行 / UTF-8 BOM）；默认导出后停止 API。',
+      '构建并启动 OpsDesk.Api（全新临时 DB，base 档 8 条种子）→ admin JWT 登录 → 导出 exports\\opsdesk-tickets.csv（10 列 / 8 行 / UTF-8 BOM）；PAD 对账请勿加 -RichDemo，默认导出后停止 API。',
   },
   {
     title: '2. 在 Power Automate Desktop 手动运行两条流',
@@ -120,7 +120,7 @@ export function ReportsPage() {
                 </Button>
                 <div className="action-hint" id="export-hint" data-testid="export-hint">
                   {isAdmin
-                    ? '导出当前全部可见工单（Admin 即全部 8 条种子工单）为 opsdesk-tickets-<日期>.csv，可直接作为 PAD 输入。'
+                    ? `导出当前全部可见工单（Admin 当前可见 ${tickets.length} 条）为 opsdesk-tickets-<日期>.csv。PAD 对账使用 base 档 8 条基线，rich 档 24 条用于多角色演示。`
                     : `${exportDisabledReason}。`}
                 </div>
                 <div className="export-columns" aria-label="CSV 导出列">

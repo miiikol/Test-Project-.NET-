@@ -115,7 +115,7 @@ export function LoginPage() {
               </button>
             ))}
             <div className="demo-accounts-note">
-              Facility / Production / Logistics 三个部门。运行 <code>run-local-demo.ps1 -RichDemo</code> 可追加 16 条跨部门工单（共 24 条）体验完整范围差异。
+              Facility / Production / Logistics 三个部门。双击 <code>start-opsdesk-demo.cmd</code> 或运行 <code>run-local-demo.ps1 -RichDemo</code> 可直接体验 24 条跨部门工单的完整范围差异。
             </div>
           </div>
           <a className="login-legacy-link" href="/demo.html">

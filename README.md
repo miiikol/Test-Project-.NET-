@@ -17,7 +17,7 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 - **新版 Web 前端（Week23，`/app/`）：[docs/opsdesk-web.md](docs/opsdesk-web.md)**
 - **架构说明（Week24 作品化）：[docs/architecture.md](docs/architecture.md)**
 - **决策记录 ADR：[0001 核心选择](docs/adr/0001-core-backend.md)、[0002 JWT/种子](docs/adr/0002-auth-jwt-demo-seed.md)、[0003 PAD 导出契约](docs/adr/0003-pad-export-contract.md)、[0004 本地优先/Docker/安全默认](docs/adr/0004-local-first-docker-security.md)**
-- **演示视频与分镜：[docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（约 4 分 36 秒）· [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)**
+- **演示视频与分镜：[docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（v1.1 · 约 4 分 29 秒，rich 多角色版）· [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)**
 - **面试与作品集指南：[docs/interview-guide.md](docs/interview-guide.md)**
 - 阶段三验收（无租户版）：[ACCEPTANCE_STAGE3.md](ACCEPTANCE_STAGE3.md)
 - 5 步演示脚本：[docs/dataverse-prototype.md](docs/dataverse-prototype.md) §10
@@ -28,7 +28,7 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 
 [![OpsDesk 演示视频封面](docs/images/opsdesk-demo-cover.png)](docs/demo/opsdesk-demo.mp4)
 
-- 视频：[docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（1280×720，约 4 分 36 秒，真实应用画面 + 中文字幕/旁白；分镜与旁白见 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)）
+- 视频：[docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（1280×720，约 4 分 29 秒，rich 档真实应用画面 + 中文字幕/旁白；分镜与旁白见 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)）
 - 架构与数据流：[docs/architecture.md](docs/architecture.md)
 - 业务与规则：[docs/business-analysis.md](docs/business-analysis.md)、[docs/dataverse-prototype.md](docs/dataverse-prototype.md)
 - 面试讲法与 20 问：[docs/interview-guide.md](docs/interview-guide.md)
@@ -40,7 +40,7 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 根目录新增两个双击即可运行的启动器：
 
 - **`start-opsdesk.cmd`**：构建前端（首次自动 `npm ci`）→ 构建 API → 在独立 PowerShell 窗口启动 API（窗口标题 `OpsDesk API - close this window to stop`）→ 等 `/health` → 自动打开默认浏览器的 `/app/`。数据保存在 `%LOCALAPPDATA%\OpsDesk\opsdesk.db`，多次启动保留数据；**关闭 OpsDesk API 窗口即停止服务**。
-- **`start-opsdesk-demo.cmd`**：同上，但会 `-Fresh` 重置本地 OpsDesk DB，每次都是 8 条基线种子 + 8 个多角色演示账号（适合面试演示/复现）；加 `-RichDemo` 可切换为丰富演示档（24 条跨部门工单）。
+- **`start-opsdesk-demo.cmd`**：同上，但会 `-Fresh -RichDemo`：每次重置本地 OpsDesk DB，直接启动 **v1.1 丰富演示档**（8 个多角色/多部门账号 + 24 条跨部门工单），适合面试演示/复现；想跑 base 8 条基线请用 `scripts\start-opsdesk.ps1 -Fresh` 或下方 `run-local-demo.ps1`。
 
 ```powershell
 # 命令行等价（可选参数）
@@ -67,7 +67,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -RichDemo -K
 # 最后运行：powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1
 ```
 
-> 需要 .NET 10 SDK 与 Node 24/npm（构建新版前端；`-SkipWebBuild` 可跳过）。PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责构建、起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。**`-RichDemo` 仅用于 UI/多角色演示**：它会把导出变成 24 行，PAD 校验（`verify-pad-live.ps1`）与演示视频/截图对应的是 base 8 条基线，需要走 PAD 闭环时请不要加 `-RichDemo`。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
+> 需要 .NET 10 SDK 与 Node 24/npm（构建新版前端；`-SkipWebBuild` 可跳过）。PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责构建、起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。**`-RichDemo` 用于 UI/多角色演示**：它会把导出变成 24 行，且当前演示视频与前端截图采用 rich 档；**PAD 校验 `verify-pad-live.ps1`、PAD 样例/输出仍固定使用 base 8 条基线**，需要走 PAD 闭环时请不要加 `-RichDemo`，并先运行默认脚本重新生成 base 导出。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 
 ### 方式二：手动运行
 
@@ -104,10 +104,10 @@ dotnet run --project src/OpsDesk.Api --launch-profile http
 
 ### 丰富演示档（`-RichDemo`：多角色 · 多部门 · 24 条工单）
 
-- 基础档（默认，`Seed__DemoProfile=base`）：8 个演示账号 + 8 条与样例 CSV 对齐的工单（`#1–#8`）；保持 PAD 对账（`1,5,7`）、E2E 30 checks、演示视频与截图的稳定基线不变。
-- 丰富档（`run-local-demo.ps1 -RichDemo` 或 `Seed__DemoProfile=rich`）：在 `#1–#8` 之上追加 `#9–#24` 共 16 条跨部门工单，**合计 24 条**：Open 10 / InProgress 6 / Closed 8；High 12 / Medium 7 / Low 5；部门 Facility 9 / Production 10 / Logistics 5；审批 Pending 6（`#1/#5/#7/#9/#14/#16`）、Approved 4（`#10/#13/#18/#23`）、Rejected 1（`#20`，可用于演示重新发起审批）。
+- 基础档（默认，`Seed__DemoProfile=base`）：8 个演示账号 + 8 条与样例 CSV 对齐的工单（`#1–#8`）；保持 PAD 对账（`1,5,7`）、PAD 样例/输出与 E2E 30 checks 的稳定基线不变；当前演示视频与前端截图使用 rich 档。
+- 丰富档（`run-local-demo.ps1 -RichDemo` 或 `Seed__DemoProfile=rich`；`start-opsdesk-demo.cmd` 默认）：在 `#1–#8` 之上追加 `#9–#24` 共 16 条跨部门工单，**合计 24 条**：Open 10 / InProgress 6 / Closed 8；High 12 / Medium 7 / Low 5；部门 Facility 9 / Production 10 / Logistics 5；审批 Pending 6（`#1/#5/#7/#9/#14/#16`）、Approved 4（`#10/#13/#18/#23`）、Rejected 1（`#20`，可用于演示重新发起审批）。
 - 校验：`scripts/verify-rich-demo.ps1`（由 `run-local-demo.ps1 -RichDemo` 自动调用）按 JWT 逐账号核对角色范围（如 `engineer2` 只看到 Production 未闭环 `#1/#5/#7/#14/#15/#16/#17`、`employee2` 只看到 Logistics 自己的 `#20–#24`）并输出 `MULTI_ROLE: PASS`；`tests/OpsDesk.Tests/RichDemoSeedTests.cs` 离线覆盖种子分布、幂等与 API 权限。
-- 边界：丰富档只改变演示数据，不绕过任何业务规则（High+未闭环仍按审批状态拦截关闭）；它不改变导出契约列结构，但行数变为 24 行，因此 **PAD 校验 `verify-pad-live.ps1` 与 4 分 36 秒演示视频仍对应 base 8 条基线**。
+- 边界：丰富档只改变演示数据，不绕过任何业务规则（High+未闭环仍按审批状态拦截关闭）；它不改变导出契约列结构，但行数变为 24 行，因此 **`verify-pad-live.ps1` 与 PAD 样例/输出仍对应 base 8 条基线**；**4 分 29 秒演示视频和 15 张前端截图已更新为 rich 档**（PAD 段落在视频中明确标注 base）。rich 导出样例见 [samples/opsdesk/opsdesk-tickets-rich-24.csv](samples/opsdesk/opsdesk-tickets-rich-24.csv)（不用于 PAD 校验）。
 
 ### 工作台（登录后，Week20 产品化）
 
@@ -133,22 +133,31 @@ npm run build
 npm run dev
 
 # 3) 一键 E2E（Playwright + 本机 Edge，30 checks：登录→Dashboard→409→审批→关闭→重开→导出→审批队列→390px→角色）
-powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir D:\work\dotnet-m365-learning\docs\images
+#    注意：E2E 固定使用 base 档 8 条；如把 -ScreenshotDir 指到 docs\images 会覆盖当前 15 张 rich 截图，建议用临时目录
+powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir .tmp\e2e-shots
 ```
 
-| 登录 | 仪表盘 | 工单详情 + 409 拦截 |
+| 登录（8 个演示账号） | admin2 仪表盘（rich：8/6/24/8） | 工单列表（rich 24 条） |
 | --- | --- | --- |
-| ![登录](docs/images/opsdesk-web-login.png) | ![仪表盘](docs/images/opsdesk-web-dashboard.png) | ![409](docs/images/opsdesk-web-approval-409.png) |
+| ![登录](docs/images/opsdesk-web-login.png) | ![仪表盘](docs/images/opsdesk-web-dashboard.png) | ![工单列表](docs/images/opsdesk-web-tickets.png) |
 
-| 关闭成功 | 重开 High 新建 Pending | 导出与报表 |
+| #14 详情（Pending） | 关闭被 409 拦截 | 关闭成功 |
 | --- | --- | --- |
-| ![关闭](docs/images/opsdesk-web-ticket-closed.png) | ![重开](docs/images/opsdesk-web-ticket-reopened.png) | ![报表](docs/images/opsdesk-web-reports.png) |
+| ![详情](docs/images/opsdesk-web-ticket-detail.png) | ![409](docs/images/opsdesk-web-approval-409.png) | ![关闭](docs/images/opsdesk-web-ticket-closed.png) |
 
-| 审批队列 | 390px 仪表盘 | 390px 工单 |
+| 重开 High 新建 Pending | 已驳回的 #20（可重新发起） | 导出与报表（24 行） |
 | --- | --- | --- |
-| ![审批队列](docs/images/opsdesk-web-approvals.png) | ![移动端仪表盘](docs/images/opsdesk-web-mobile-dashboard.png) | ![移动端工单](docs/images/opsdesk-web-mobile-tickets.png) |
+| ![重开](docs/images/opsdesk-web-ticket-reopened.png) | ![已驳回](docs/images/opsdesk-web-ticket-rejected.png) | ![报表](docs/images/opsdesk-web-reports.png) |
 
-> 明确不做：深色模式、国际化、拖拽看板、复杂动画、假数据图表、通知中心、移动 App、SSO/Entra、聊天/Copilot。
+| 审批队列（rich 6 条） | engineer2 视角（7 条只读） | employee2 视角（5 条，无审批队列） |
+| --- | --- | --- |
+| ![审批队列](docs/images/opsdesk-web-approvals.png) | ![engineer2](docs/images/opsdesk-web-role-engineer2.png) | ![employee2](docs/images/opsdesk-web-role-employee2.png) |
+
+| employee2 工单列表（5 条） | 390px 仪表盘 | 390px 工单 |
+| --- | --- | --- |
+| ![employee2 工单](docs/images/opsdesk-web-role-employee2-tickets.png) | ![移动端仪表盘](docs/images/opsdesk-web-mobile-dashboard.png) | ![移动端工单](docs/images/opsdesk-web-mobile-tickets.png) |
+
+> 以上 15 张前端截图均为 **v1.1 rich 档（8 账号 / 24 工单）**；PAD 实时流截图与输出保持 base 8 条基线。明确不做：深色模式、国际化、拖拽看板、复杂动画、假数据图表、通知中心、移动 App、SSO/Entra、聊天/Copilot。
 
 ### OpenAPI / Scalar 与 CSV 导出（Week20）
 
@@ -220,8 +229,8 @@ docs/opsdesk-ops.md      运维与安全边界（本地 vs Docker、环境变量
 docs/opsdesk-web.md      新版 Web 前端（技术栈、目录、路由页面、认证、状态、E2E、构建集成、边界）
 docs/opsdesk-demo-script.md 演示脚本与视频分镜/旁白
 docs/interview-guide.md  面试讲法（30 秒/2 分钟/5 分钟）、20 问、边界、Tenant Sprint、简历 bullet
-docs/demo/opsdesk-demo.mp4 演示视频（约 4 分 36 秒，真实应用画面 + 字幕/旁白）
-docs/images/             真实截图（新版前端 10 张、PAD 实时流、v0 历史截图等）
+docs/demo/opsdesk-demo.mp4 演示视频（v1.1 rich 版，约 4 分 29 秒，真实应用画面 + 字幕/旁白）
+docs/images/             真实截图（新版前端 15 张 rich 档、PAD 实时流、v0 历史截图等）
 scripts/                 run-local-demo.ps1、run-web-e2e.ps1、export-opsdesk-tickets.ps1、verify-pad-live.ps1、verify-pad-high-open.ps1、覆盖率门禁、Teams 打包脚本
 src/Maintenance.Api/     v0 历史版本（JWT/OpenAPI/Docker/Teams 预研参考，不参与 OpsDesk 主流程）
 src/GraphDemo/           v0 M365 预研（Graph mock 测试）
@@ -471,6 +480,7 @@ scripts/           覆盖率门禁、Teams 图标生成与打包、verify-pad-hi
 | OpsDesk 运维加固（Week22：Seed/OpenAPI 开关、登录限流 429、事务原子性测试、Dockerfile.opsdesk + compose、数据卷/healthcheck/非 root） | ✅ [docs/opsdesk-ops.md](docs/opsdesk-ops.md) |
 | OpsDesk 新版 Web 前端（Week23：React 19 + TS + Vite 8 + Fluent UI 9 → `/app/`；登录/仪表盘/工单列表/详情/审批队列/导出报表；E2E 30 checks + 10 张截图；CI `OpsDesk Web Build` + Docker 前端阶段） | ✅ [docs/opsdesk-web.md](docs/opsdesk-web.md) |
 | OpsDesk 作品包装（Week24：`run-local-demo.ps1` 自动构建前端修复干净克隆 `/app/`；架构文档 + ADR 0002–0004；演示脚本 + 4 分 36 秒真实演示视频；面试指南 30 秒/2 分钟/5 分钟 + 20 问 + 简历 bullet） | ✅ [docs/architecture.md](docs/architecture.md) · [docs/interview-guide.md](docs/interview-guide.md) · [docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4) |
+| OpsDesk v1.1 收尾（2026-12-24：rich 多角色演示档视频 4 分 29 秒 + 封面、15 张 rich 截图、`start-opsdesk-demo.cmd` 默认 rich、rich 导出样例、演示脚本/README/面试数字同步） | ✅ [演示视频](docs/demo/opsdesk-demo.mp4) · [演示脚本](docs/opsdesk-demo-script.md) · [rich 样例](samples/opsdesk/opsdesk-tickets-rich-24.csv) |
 | PL-900 模块 1–2 笔记与自测 | ✅ [docs/pl-900-notes.md](docs/pl-900-notes.md) |
 | `teams login`、应用注册、真实邮件/日历、SharePoint 归档、Teams 侧载与 SSO、真实 Bot 渠道与主动通知 | ⏸ 需 M365/Entra 租户，待补 |
 
@@ -628,7 +638,8 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 - Week22（运维加固）：`Seed__DemoUsers` 与 `OpenApi__Enabled` 显式开关（Production 默认关闭，Development 默认开启；本地 compose / 一键脚本显式开启并注明仅演示）；`POST /api/auth/login` 按 IP 5 次/分钟限流（超限 429 ProblemDetails `rate_limited`）；事务边界审计结论为所有写操作单次 `SaveChanges`（隐式事务），补失败原子性测试，不拆显式事务；`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、数据卷 `opsdesk-data`、`JWT_SIGNING_KEY` 必填）；`docs/opsdesk-ops.md`。详见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
 - Week23（新版 Web 前端）：新增 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，`base=/app/`，dev 代理 5174→18090，构建输出 `src/OpsDesk.Api/wwwroot/app` 已 gitignore）；hash 路由（`#/login`、`#/dashboard`、`#/tickets`、`#/tickets/:id`、`#/approvals`、`#/reports`）；登录/401 过期/退出；App Shell 响应式 + 390px；Dashboard KPI 与分布图/近期工单/待审批；工单筛选排序分页/移动卡片；详情审批/关闭/重开/重新发起 + 409 中文错误 + 确认弹窗 + 禁用原因；审批队列操作后自动刷新；导出 CSV/High+未闭环/PAD 步骤；`Program.cs` 精确路径 `/app` → `/app/`（`ApiTests` 新增 1 测试，OpsDesk **104/104**、全解决方案 **220/220**）；`Dockerfile.opsdesk` 加 `node:24-alpine` 前端构建阶段，CI 新增 `opsdesk-web` job 并在 `opsdesk-docker` 冒烟 `/app/`；`scripts/run-web-e2e.ps1` + Playwright 30 checks + 10 张截图；`docs/opsdesk-web.md`。详见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
 - Week24（作品包装）：修复干净克隆体验——`run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动 `npm ci` + `npm run build`，STEP 4/6 同时校验 `/demo.html` 与 `/app/` 均 200；`-SkipWebBuild` 可跳过前端构建走 `/demo.html` 保底）；新增 [docs/architecture.md](docs/architecture.md)（上下文/容器/组件、ER、登录/审批关闭重开/导出 PAD 时序、状态机、安全、一致性、部署、可观测性、测试策略、边界）；新增 [ADR-0002](docs/adr/0002-auth-jwt-demo-seed.md)（JWT/PBKDF2/种子开关）、[ADR-0003](docs/adr/0003-pad-export-contract.md)（PAD 导出契约）、[ADR-0004](docs/adr/0004-local-first-docker-security.md)（本地优先/Docker/安全默认）；新增 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md) 与真实演示视频 [docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（约 4 分 36 秒，中文旁白+字幕，封面 `docs/images/opsdesk-demo-cover.png`）；新增 [docs/interview-guide.md](docs/interview-guide.md)（30 秒/2 分钟/5 分钟讲法、20 问、边界声明、Tenant Sprint、简历 bullet 与作品集摘要）；文档测试数字保持 104/220。
-- Week24 补充（丰富演示档与多角色登录）：`PrototypeSeeder` 增至 **8 个多角色/多部门演示账号**（2 Admin / 3 Engineer / 3 Employee）；新增 `Seed:DemoProfile=rich`（`run-local-demo.ps1 -RichDemo` / `start-opsdesk.ps1 -RichDemo`）在 8 条基线上追加 `#9–#24` 共 24 条工单（状态 Open 10 / InProgress 6 / Closed 8；优先级 High 12 / Medium 7 / Low 5；部门 Facility 9 / Production 10 / Logistics 5；审批 Pending 6 / Approved 4 / Rejected 1）；`/app/` 登录页 8 账号一键填入；新增 `scripts/verify-rich-demo.ps1`（`MULTI_ROLE: PASS`）与 `RichDemoSeedTests`；登录限流改为 `Auth:LoginRateLimit:PermitLimit` 可配置（默认仍 **5 次/分钟**，本地演示脚本显式设 100 以支持快速切换账号）；测试 **108/224**；PAD 校验、视频与截图仍保持 base 8 条基线。
+- Week24 补充（丰富演示档与多角色登录）：`PrototypeSeeder` 增至 **8 个多角色/多部门演示账号**（2 Admin / 3 Engineer / 3 Employee）；新增 `Seed:DemoProfile=rich`（`run-local-demo.ps1 -RichDemo` / `start-opsdesk.ps1 -RichDemo`）在 8 条基线上追加 `#9–#24` 共 24 条工单（状态 Open 10 / InProgress 6 / Closed 8；优先级 High 12 / Medium 7 / Low 5；部门 Facility 9 / Production 10 / Logistics 5；审批 Pending 6 / Approved 4 / Rejected 1）；`/app/` 登录页 8 账号一键填入；新增 `scripts/verify-rich-demo.ps1`（`MULTI_ROLE: PASS`）与 `RichDemoSeedTests`；登录限流改为 `Auth:LoginRateLimit:PermitLimit` 可配置（默认仍 **5 次/分钟**，本地演示脚本显式设 100 以支持快速切换账号）；测试 **108/224**；PAD 校验与样例保持 base 8 条基线；视频/截图已在下方 v1.1 收尾中更新为 rich 档且当前截图以 rich 档为准。
+- v1.1 收尾（2026-12-24）：新增 rich 多角色演示视频（4 分 29 秒、1280×720、9.2 MB、真实录制画面 + 字幕/旁白，覆盖 8 账号登录、admin2/engineer2/employee2 角色切换、#14 的 409→审批→关闭→重开、24 行导出与 base PAD 说明）；15 张 rich 截图、新封面 `docs/images/opsdesk-demo-cover.png`；`start-opsdesk-demo.cmd` 改为默认 `-Fresh -RichDemo`；新增 `samples/opsdesk/opsdesk-tickets-rich-24.csv` 与样例说明；`docs/opsdesk-demo-script.md` 重写为 v1.1 分镜与旁白稿；前端修复 rich 档导出提示（不再写死“8 条种子”）、登录页提示 `start-opsdesk-demo.cmd`；`docs/interview-guide.md` 同步 108/224 与 rich 口径。PAD 样例/输出与 `verify-pad-live.ps1` 保持 base 8 条不变。
 - 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；架构见 [docs/architecture.md](docs/architecture.md)；决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)、[0002](docs/adr/0002-auth-jwt-demo-seed.md)、[0003](docs/adr/0003-pad-export-contract.md)、[0004](docs/adr/0004-local-first-docker-security.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)；运维安全见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)；新版前端见 [docs/opsdesk-web.md](docs/opsdesk-web.md)；演示脚本见 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)；面试指南见 [docs/interview-guide.md](docs/interview-guide.md)。
 
 ## 部署
@@ -637,8 +648,8 @@ Azure Container Apps + ACR 的完整步骤见 [docs/deploy-azure.md](docs/deploy
 
 ## 演示视频
 
-[OpsDesk 演示视频](docs/demo/opsdesk-demo.mp4)（1280×720，约 4 分 36 秒，真实应用画面 + 中文字幕/中文旁白）：业务问题 → 一键启动 → 登录/Dashboard → 关闭被 409 拦截 → 审批/关闭/重开 → 导出 CSV 与审批队列 → PAD 实时日报/高优先级/归档与自动校验 → 工程化与诚实边界。
+[OpsDesk 演示视频（v1.1 rich 多角色版）](docs/demo/opsdesk-demo.mp4)（1280×720，**约 4 分 29 秒**，真实应用录制画面 + 中文字幕/中文旁白）：业务问题与闭环 → v1.1 丰富演示档（8 账号 / 3 部门 / 24 工单）→ 8 账号登录 → admin2 仪表盘（8/6/24/8）→ 工单列表筛选 → #14 关闭被 409 拦截 → 审批/关闭/重开（High 自动新建 Pending）→ engineer2/employee2 角色切换（7 条只读 / 5 条无审批队列）→ 导出 24 行与报表 → PAD 实时闭环（base 8 条基线）→ 工程化与诚实边界。
 
-- 分镜表与完整旁白稿：[docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)
+- 分镜表、完整旁白稿与真实性说明：[docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)
 - 封面：[docs/images/opsdesk-demo-cover.png](docs/images/opsdesk-demo-cover.png)
-- 说明：视频不伪造云端/Teams 画面，PAD 段落为真实运行截图 + 校验结果，Docker 以 CI 结果为准（本机无 Docker CLI）。
+- 说明：视频使用 v1.1 rich 档真实数据；PAD 段落为真实运行截图 + 校验结果，并明确说明 PAD 对账固定使用 base 8 条基线（rich 24 条不混入）；不伪造云端/Teams 画面，Docker 以 CI 结果为准（本机无 Docker CLI）。

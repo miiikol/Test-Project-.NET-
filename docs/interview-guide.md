@@ -26,9 +26,9 @@
 
 1. **0:00–0:30 业务与闭环**：讲 AS-IS 四个痛点与 TO-BE 流程，强调规则（High 审批↔关闭、重开重新审批、降级取消）。
 2. **0:30–1:15 跑起来**：展示 `scripts/run-local-demo.ps1` 六步输出（自动构建前端/API、全新 SQLite 迁移/种子、`/demo.html` 与 `/app/` 200、对账 PASS、导出 8 行/10 列/BOM）与 `http://127.0.0.1:18090/app/`；如面试官想看多角色，可加 `-RichDemo` 展示 24 条跨部门工单与 8 个演示账号（`MULTI_ROLE: PASS`）。
-3. **1:15–2:40 规则演示**：admin 登录 → Dashboard（High 未闭环 3 / 待审批 3 / 可见 8 / 已关闭 3）→ 打开 #1 → 关闭被 409 `approval_pending` → 带意见审批通过 → 关闭 → 重开 High 自动新建 Pending。说明 409 子错误码、版本并发与按钮禁用原因；可切换 `engineer3` / `employee2` / `admin2` 展示部门与本人范围（工程师只看本部门未闭环、员工只看自己、管理员看全部 24 条）。
-4. **2:40–3:40 自动化与数据**：导出与报表页导出 CSV；PAD `TicketDailyReport`（6/2/2/2/3/5 + 6 行）与 `HighPriorityOpenTickets_Live`（10 列/3 行 1,5,7 + 归档）；`verify-pad-live.ps1` → `PAD_LIVE: PASS`。说明 PAD 是桌面手动，不假装自动；PAD/E2E/视频证据均基于 base 档 8 条。
-5. **3:40–5:00 工程化、边界与取舍**：架构与 ADR（为什么 OpsDesk 为核心、为什么 JWT+种子开关、为什么 CSV 导出、为什么本地优先/Docker/安全默认）；测试 108/224、E2E 30、CI 5 job；诚实边界与 Tenant Sprint。结尾可播 [演示视频](demo/opsdesk-demo.mp4) 对应片段（base 档，未重录）。
+3. **1:15–2:40 规则演示**：admin2 登录 → Dashboard（rich：High 未闭环 8 / 待审批 6 / 可见 24 / 已关闭 8）→ 打开 #14 → 关闭被 409 `approval_pending` → 带意见审批通过 → 关闭 → 重开 High 自动新建 Pending。说明 409 子错误码、版本并发与按钮禁用原因；切换 `engineer2`（本部门未闭环 7 条）/ `employee2`（仅自己 5 条）展示范围收敛；base 档旧数字（3/3/8/3、#1）可作为对照说明。
+4. **2:40–3:40 自动化与数据**：导出与报表页导出 CSV（rich 24 行）；PAD `TicketDailyReport`（6/2/2/2/3/5 + 6 行）与 `HighPriorityOpenTickets_Live`（10 列/3 行 1,5,7 + 归档）仍基于 base 8 条；`verify-pad-live.ps1` → `PAD_LIVE: PASS`。说明 PAD 是桌面手动，不假装自动；PAD 样例/输出与 E2E 仍基于 base 档 8 条，演示视频/前端截图已更新为 rich 档。
+5. **3:40–5:00 工程化、边界与取舍**：架构与 ADR（为什么 OpsDesk 为核心、为什么 JWT+种子开关、为什么 CSV 导出、为什么本地优先/Docker/安全默认）；测试 108/224、E2E 30、CI 5 job；诚实边界与 Tenant Sprint。结尾可播 [演示视频](demo/opsdesk-demo.mp4)（v1.1 rich 版，4 分 29 秒）。
 
 ## 2. 高频追问（20 题，诚实回答）
 
@@ -121,7 +121,7 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
 - **生产账号**：Production 默认不种子，无正式 Bootstrap 管理员流程。
 - **PAD**：桌面 GUI 流手动运行、不进 CI；日期/文件名硬编码 `2026-12-13`；数据可复现依赖全新种子库。
 - **Docker**：本机无 Docker CLI，容器以 CI `opsdesk-docker` 通过为准。
-- **前端**：`wwwroot/app` 为 gitignore 构建产物（`run-local-demo.ps1` 自动构建；`-SkipWebBuild` 走 `/demo.html`）；JS 单包约 604.75 kB（gzip 168.26 kB）；浏览器 E2E 不进 CI。
+- **前端**：`wwwroot/app` 为 gitignore 构建产物（`run-local-demo.ps1` 自动构建；`-SkipWebBuild` 走 `/demo.html`）；JS 单包约 605.79 kB（gzip 168.66 kB）；浏览器 E2E 不进 CI。
 - **可观测性**：只有 `/health`、启动开关日志与默认控制台日志，无集中指标/追踪。
 - **PL-900**：模块 1–2 笔记完成；模块 3–4 与自测按岗位需要后置。
 
@@ -139,19 +139,19 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
 | PAD 输出 | 日报 6/2/2/2/3/5 + 6 行明细（#2/#4/#5/#6/#7/#8）；高优先级 10 列/3 行（1,5,7）+ 归档（仅 base 档） |
 | 演示脚本 | `run-local-demo.ps1` 6 步（STEP 1/6 自动构建前端；`-RichDemo` 走 `verify-rich-demo.ps1` 输出 `MULTI_ROLE: PASS`）；`verify-pad-live.ps1` → `PAD_LIVE: PASS` |
 | 限流 | 登录默认 5 次/分钟，`Auth:LoginRateLimit:PermitLimit` 可配置；本地演示脚本显式设 100 以支持 8 账号快速切换 |
-| 证据 | 10 张新版前端截图 `docs/images/opsdesk-web-*.png`；演示视频约 4 分 36 秒；PR #24；tag `v1.0-opsdesk`（多角色丰富演示档补充为 `v1.1-opsdesk`） |
-| 前端产物 | JS 604.75 kB（gzip 168.26 kB）、CSS 22.01 kB（Vite 提示 >500 kB 未拆包） |
+| 证据 | 15 张 rich 前端截图 `docs/images/opsdesk-web-*.png`；演示视频约 4 分 29 秒（v1.1 rich 版）；PR #26（多角色丰富档）；tag `v1.1-opsdesk` |
+| 前端产物 | JS 605.79 kB（gzip 168.66 kB）、CSS 22.24 kB（Vite 提示 >500 kB 未拆包） |
 
 ## 6. 现场演示预案
 
-- **首选（约 1 分钟）**：
-  1. `powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -KeepRunning`（STEP 1/6 自动构建前端/API、全新种子库、`/app/` 200、对账 PASS、导出 PASS）；
-  2. 浏览器打开 `http://127.0.0.1:18090/app/`，点演示账号 admin 登录；
-  3. 打开 #1 → 关闭 → 展示 409 `approval_pending` → 审批通过 → 关闭 → 重开 High 新建 Pending；
-  4. 进入「导出与报表」展示 CSV 与 High+未闭环 / PAD 步骤。
-- **多角色加分（约 1 分钟）**：改用 `run-local-demo.ps1 -KeepRunning -RichDemo`（或 `start-opsdesk.cmd -RichDemo`），在登录页依次点 `admin2`（24 条、待审批 6）、`engineer3`（本部门未闭环 4 条）、`employee2`（仅自己 5 条），说明同一套规则在不同角色/部门下的范围收敛。
-- **回退 1**：若 Node 不可用或前端没构建，使用 `-SkipWebBuild` 或直接打开 `http://127.0.0.1:18090/demo.html`（旧版保底）。
-- **回退 2**：无法现场启动环境时播 [演示视频](demo/opsdesk-demo.mp4)；或用官方 CI/PR 记录展示 5 个 job 绿与 `/app/` 冒烟。
+- **首选（约 1 分钟，rich 多角色版）**：
+  1. 双击 `start-opsdesk-demo.cmd`，或 `powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -RichDemo -KeepRunning`（8 账号 / 24 条；全新种子库、`/app/` 200、`MULTI_ROLE: PASS`、导出 24 行）；
+  2. 浏览器打开 `http://127.0.0.1:18090/app/`，点 `admin2` 登录；
+  3. 搜索「冲压机」打开 #14 → 关闭 → 展示 409 `approval_pending` → 审批通过 → 关闭 → 重开 High 新建 Pending；
+  4. 切 `engineer2`（7 条只读）/ `employee2`（5 条，无审批队列）；回到 admin2 的「导出与报表」展示 24 行 CSV、High+未闭环 8 条。
+- **base / PAD 演示（约 1 分钟）**：`run-local-demo.ps1 -KeepRunning`（默认 base 8 条）→ admin 登录 → #1 关闭 409 → 审批/关闭/重开 → 报表导出 8 行；PAD 两条流与 `verify-pad-live.ps1` 仍用 base 档。
+- **回退 1**：若 Node 不可用或前端没构建，使用 `-SkipWebBuild` 或直接打开 `http://127.0.0.1:18090/demo.html`（旧版保底，base 数据）。
+- **回退 2**：无法现场启动环境时播 [演示视频](demo/opsdesk-demo.mp4)（v1.1 rich 版，4 分 29 秒）；或用官方 CI/PR 记录展示 5 个 job 绿与 `/app/` 冒烟。
 - **PAD 展示**：展示 `docs/images/opsdesk-pad-daily-live.png`、`opsdesk-pad-high-live.png` 与 `verify-pad-live.ps1` 输出；明确 PAD 是桌面手动运行。
 - **安全**：不在终端/浏览器里打开 DevTools 显示 token；不展示真实密钥（演示脚本每次随机生成，仓库只有演示口令）。
 
@@ -171,7 +171,7 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
   - 独立交付全栈工单闭环平台：.NET 10 Minimal API + EF Core SQLite + JWT/PBKDF2/RBAC 后端，React 19 + TypeScript + Vite 8 + Fluent UI 9 新版 Web 前端（`/app/`，保留 `/demo.html` 保底），覆盖报修→派单→High 审批↔关闭联动→重开→CSV 导出→PAD 实时日报/高优先级/归档；内置 8 个多角色/多部门演示账号与 `-RichDemo` 24 条跨部门演示档；**108 个 OpsDesk / 224 个全方案离线测试、30 项 Playwright E2E、CI 5 个 job（含前端构建与 Docker smoke）全绿**。
   - 设计并实现 **High 审批↔关闭联动、重开重新审批、降级取消审批、`Version` 乐观并发、编号冲突重试、409 子错误码** 与失败原子性测试；审计写操作均为单次 `SaveChangesAsync` 隐式事务，不引入多余显式事务。
   - 工程化与安全：**Docker 多阶段**（Node 构建前端→SDK 发布→非 root 运行时/healthcheck/数据卷）、Production 默认关闭演示种子与 OpenAPI/Scalar、登录按 IP 限流默认 5 次/分钟（可配置，本地脚本设 100）、随机临时密钥不落库；一键演示脚本自动构建前端与导出，PAD 实时链路自动校验 `PAD_LIVE: PASS`。
-  - 本地优先与诚实边界：无 M365/Entra 租户，Dataverse/Teams/Graph 仅作 v0 附录与预研；产出架构文档、4 篇 ADR、演示视频（4 分 36 秒）、面试指南与完整边界声明。
+  - 本地优先与诚实边界：无 M365/Entra 租户，Dataverse/Teams/Graph 仅作 v0 附录与预研；产出架构文档、4 篇 ADR、演示视频（v1.1 rich 版，4 分 29 秒；PAD 段仍用 base 8 条）、面试指南与完整边界声明。
 
 ### 8.2 作品集/README 摘要（约 100 字）
 
@@ -179,6 +179,6 @@ SQLite 换 SQL Server/Azure SQL（EF Core 迁移已在），乐观并发/唯一�
 
 ### 8.3 链接清单（投递/作品集用）
 
-- 仓库：[github.com/miiikol/Test-Project-.NET-](https://github.com/miiikol/Test-Project-.NET-)（tag `v1.0-opsdesk`；多角色丰富演示档补充为 `v1.1-opsdesk`）
+- 仓库：[github.com/miiikol/Test-Project-.NET-](https://github.com/miiikol/Test-Project-.NET-)（tag `v1.1-opsdesk`）
 - 入口与演示：[README](../README.md)；视频：[docs/demo/opsdesk-demo.mp4](demo/opsdesk-demo.mp4)
 - 文档：[architecture.md](architecture.md)、[ADR-0001](adr/0001-core-backend.md)–[ADR-0004](adr/0004-local-first-docker-security.md)、[opsdesk-web.md](opsdesk-web.md)、[opsdesk-ops.md](opsdesk-ops.md)、[opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[business-analysis.md](business-analysis.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)
