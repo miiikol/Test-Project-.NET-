@@ -1,6 +1,6 @@
-# OpsDesk 运维与安全边界（Week22）
+# OpsDesk 运维与安全边界（Week22；Week24 补充多角色演示档与可配置限流）
 
-- 日期：2026-12-16
+- 日期：2026-12-16（2026-12-24 补充：8 个演示账号、`Seed:DemoProfile` 与 `Auth:LoginRateLimit:PermitLimit` 可配置）
 - 范围：本地运行 vs Docker 容器、环境变量与默认开关、数据卷/备份/重置、登录限流、事务边界、安全边界
 - 关联：[README](../README.md)、[dataverse-prototype.md](dataverse-prototype.md)、[business-analysis.md](business-analysis.md)、[opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)
 
@@ -9,7 +9,8 @@
 | 方式 | 环境（ASPNETCORE_ENVIRONMENT） | 演示种子 `Seed__DemoUsers` | 文档 `OpenApi__Enabled` | 用途 |
 | --- | --- | --- | --- | --- |
 | `dotnet run --project src/OpsDesk.Api --launch-profile http` | Development | 默认 **true**（未显式配置时） | 默认 **true** | 本地开发；`/openapi/v1.json`、`/scalar/v1` 可访问 |
-| `scripts/run-local-demo.ps1` | 直接运行 DLL，默认 Production | 脚本显式设 `Seed__DemoUsers=true` | 脚本显式设 `OpenApi__Enabled=true` | 一键演示（全新临时 SQLite + 随机 JWT 密钥 + 导出）；脚本退出恢复环境变量 |
+| `scripts/run-local-demo.ps1` | 直接运行 DLL，默认 Production | 脚本显式设 `Seed__DemoUsers=true`（`Seed__DemoProfile=base\|rich`，`-RichDemo` 为 24 条） | 脚本显式设 `OpenApi__Enabled=true` | 一键演示（全新临时 SQLite + 随机 JWT 密钥 + 导出 + 登录限流设 100）；脚本退出恢复环境变量 |
+| `start-opsdesk.cmd` / `scripts/start-opsdesk.ps1` | Production（脚本显式） | 脚本显式设 `Seed__DemoUsers=true`（仅本地；`-RichDemo` 设 `Seed__DemoProfile=rich`） | 脚本显式设 `OpenApi__Enabled=true`（仅本地） | 一键启动（构建前端/API、独立 API 窗口、自动开 `/app/`）；默认持久化 DB `%LOCALAPPDATA%\OpsDesk\opsdesk.db`；`-Fresh` 重置；`-RichDemo` 丰富演示档；`-NoBrowser`/`-SkipWebBuild`/`-Port`/`-DataDir` 可选 |
 | `docker-compose.opsdesk.yml` | Production（compose 显式） | compose 显式 `Seed__DemoUsers: "true"`（**仅本地演示**） | compose 显式 `OpenApi__Enabled: "true"`（**仅本地演示**） | 本地容器化演示 |
 | 直接部署二进制/镜像且不设开关 | Production | 默认 **false**（不写任何演示账号） | 默认 **false**（不映射 `/openapi/v1.json`、`/scalar/v1`） | 安全默认：不会自动创建 `admin/Admin#123`，不暴露接口文档 |
 
@@ -69,16 +70,18 @@ docker compose -f docker-compose.opsdesk.yml up -d --build
 | `Jwt__Issuer` / `Jwt__Audience` / `Jwt__ExpiryMinutes` | JWT 校验参数 | `OpsDesk` / `OpsDesk.Client` / `60`（1–1440） |
 | `Jwt__SigningKey` | JWT HS256 签名密钥 | **必须显式提供且 ≥32 字符**；仅 User Secrets（本地 `dotnet run`）或环境变量；仓库不提交真实密钥 |
 | `JWT_SIGNING_KEY` | compose 变量替换 | 未设置时 compose 直接报错；传入 `Jwt__SigningKey` |
-| `Seed__DemoUsers` | 是否写入 `employee/engineer/admin` 与 8 条种子工单 | Development 默认 true；**Production 默认 false**；仅 `true`（不区分大小写）时写入；本地 compose/脚本显式开启 |
+| `Seed__DemoUsers` | 是否写入 8 个多角色/多部门演示账号（`admin`/`admin2`/`engineer`/`engineer2`/`engineer3`/`employee`/`employee2`/`employee3`）与基础 8 条种子工单 | Development 默认 true；**Production 默认 false**；仅 `true`（不区分大小写）时写入；本地 compose/脚本显式开启 |
+| `Seed__DemoProfile` | 种子档位：`base`（默认，8 条工单）或 `rich`（追加 `#9–#24`，合计 24 条跨部门工单） | 默认 `base`；仅当 `Seed__DemoUsers=true` 时生效；`rich` 幂等追加 |
+| `Auth__LoginRateLimit__PermitLimit` | 登录限流固定窗口内允许次数（每分钟、按 IP） | 默认 `5`；`<=0` 回退 5；本地演示脚本显式设 `100` 以支持 8 账号快速切换，**生产保持默认** |
 | `OpenApi__Enabled` | 是否映射 `/openapi/v1.json` 与 `/scalar/v1` | Development 默认 true；**Production 默认 false**；显式 true/false 优先 |
 
 ## 4. 安全加固（Week22）
 
 ### 4.1 演示种子开关
 
-- 实现：`Program.cs` 读取 `Seed:DemoUsers`（环境变量 `Seed__DemoUsers`），未配置时取 `builder.Environment.IsDevelopment()`；`Database.Migrate()` 始终执行，仅当开关为 true 时调用 `PrototypeSeeder.Seed(db)`（幂等）。
+- 实现：`Program.cs` 读取 `Seed:DemoUsers`（环境变量 `Seed__DemoUsers`），未配置时取 `builder.Environment.IsDevelopment()`；`Database.Migrate()` 始终执行，仅当开关为 true 时调用 `PrototypeSeeder.Seed(db)`（幂等）；随后若 `Seed:DemoProfile=rich` 再调用 `PrototypeSeeder.SeedRichDemo(db)`（幂等追加 `#9–#24`）。
 - 效果：Production 默认不创建演示账号，直接部署不会出现 `admin / Admin#123`；本地 compose 与 `run-local-demo.ps1` 显式开启并在文件/输出中注明“仅本地演示”。
-- 测试：`OpsHardeningTests` 覆盖 Production 默认不种子（登录 401）、Production 显式 true 种子（admin 可见 8 条）、Development 默认种子。
+- 测试：`OpsHardeningTests` 覆盖 Production 默认不种子（登录 401）、Production 显式 true 种子（admin 可见 8 条）、Development 默认种子；`RichDemoSeedTests` 覆盖 8 账号、24 条分布、角色范围与 rich API 冒烟。
 
 ### 4.2 OpenAPI / Scalar 开关
 
@@ -88,9 +91,9 @@ docker compose -f docker-compose.opsdesk.yml up -d --build
 
 ### 4.3 登录限流
 
-- 实现：ASP.NET Core 内置 Rate Limiter；`POST /api/auth/login` 使用 `login` 策略，按 `HttpContext.Connection.RemoteIpAddress`（缺失时 `unknown`）分区，固定窗口 **5 次/分钟**，`QueueLimit=0`。超限返回 **429 ProblemDetails**，`extensions.code = "rate_limited"`，若限流租约提供重试信息则带 `Retry-After` 头。仅作用于登录端点，其他 API 不受影响。
-- 效果：正常登录在前 5 次内不受影响；第 6 次（含正确密码）返回 429；窗口到期后自动恢复。
-- 测试：`Login_RateLimit_AllowsFiveRequestsPerMinute_ThenReturns429Problem` 验证 4 次错误密码 401 + 第 5 次正确密码 200 + 第 6/7 次 429 `rate_limited`。
+- 实现：ASP.NET Core 内置 Rate Limiter；`POST /api/auth/login` 使用 `login` 策略，按 `HttpContext.Connection.RemoteIpAddress`（缺失时 `unknown`）分区，固定窗口默认 **5 次/分钟**（`Auth:LoginRateLimit:PermitLimit` 可配置，`<=0` 回退 5），`QueueLimit=0`。超限返回 **429 ProblemDetails**，`extensions.code = "rate_limited"`，若限流租约提供重试信息则带 `Retry-After` 头。仅作用于登录端点，其他 API 不受影响。
+- 效果：默认配置下正常登录在前 5 次内不受影响；第 6 次（含正确密码）返回 429；窗口到期后自动恢复。本地演示脚本（`run-local-demo.ps1`/`start-opsdesk.ps1`）显式设 `Auth__LoginRateLimit__PermitLimit=100`，避免 8 个演示账号快速切换时被限流；生产保持默认 5。
+- 测试：`Login_RateLimit_AllowsFiveRequestsPerMinute_ThenReturns429Problem` 验证 4 次错误密码 401 + 第 5 次正确密码 200 + 第 6/7 次 429 `rate_limited`；`Login_RateLimit_PermitLimitIsConfigurable_AndAllEightDemoAccountsCanLogin` 验证 `PermitLimit=8` 时 8 个演示账号全部 200、第 9 次 429。
 - 边界：内存计数、按实例独立；未配置可信反向代理头（`UseForwardedHeaders`），代理后所有请求可能视为同一 IP。多实例/公网部署需换成分布式限流并评估可信代理。
 
 ### 4.4 事务边界审计（P1）
@@ -103,6 +106,7 @@ docker compose -f docker-compose.opsdesk.yml up -d --build
 
 ## 5. 验证记录（2026-12-16）
 
+- Week24 补充（多角色丰富演示档）：`PrototypeSeeder` 扩为 8 个演示账号（2 Admin / 3 Engineer / 3 Employee，覆盖 Facility / Production / Logistics）；新增 `Seed:DemoProfile=rich`（`-RichDemo`）在 base `#1–#8` 上追加 `#9–#24` 共 24 条；登录限流改为可配置（默认仍 5，本地演示脚本设 100）；`tests/OpsDesk.Tests` **108/108**、全解决方案 **224/224**；`run-local-demo.ps1 -RichDemo` PASS（`MULTI_ROLE: PASS`、导出 24 行）；base 模式与 `verify-pad-live.ps1` 保持 PASS；`start-opsdesk.ps1`/`start-opsdesk.cmd` 一键启动入口入库（默认持久化 DB，仅本地演示）。视频/截图/PAD 证据仍对应 base 8 条。详见 [README](../README.md)、[architecture.md](architecture.md)。
 - Week24 更新：`scripts/run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动构建前端、STEP 4/6 校验 `/demo.html` 与 `/app/` 200，支持 `-SkipWebBuild`），删除本机 `wwwroot/app` 产物后回归 PASS（`APP: .../app/ -> HTTP 200 (root div)`、`RECONCILE: PASS`、`EXPORT: PASS`）；`tests/OpsDesk.Tests` **104/104**、全解决方案 **220/220** 保持；`verify-pad-live.ps1` → `PAD_LIVE: PASS`；新增架构文档、ADR 0002–0004、演示脚本/视频、面试指南，但容器流程与安全默认值未变。详见 [architecture.md](architecture.md)、[opsdesk-demo-script.md](opsdesk-demo-script.md)。
 - Week23 基线：`tests/OpsDesk.Tests` **104/104**（新增 `ApiTests.AppRoute_RedirectsToTrailingSlashForStaticShell`）、全解决方案 **220/220**；`apps/opsdesk-web` `npm run build` 通过；`scripts/run-web-e2e.ps1` 输出 `WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`（含 409、审批、关闭、重开、CSV 导出、审批队列、390px、角色只读）；`/app` → 302 `/app/`、`/app/` 200、`/demo.html` 200。CI 新增 `opsdesk-web` job（`npm ci` + `npm run build` + artifact），`opsdesk-docker` 增加的 `/app/` 冒烟 `curl -fsS http://localhost:18090/app/ | grep -q '<div id="root">'` 由 CI 验证（本机无 Docker）。详见 [opsdesk-web.md](opsdesk-web.md)。
 - Week22 基线：`tests/OpsDesk.Tests` **103/103**（新增 `OpsHardeningTests` 8 个：种子/OpenAPI 开关 6 + 限流 1 + 原子性 1）；全解决方案 **219/219**（Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 + OpsDesk 103）。
@@ -125,7 +129,7 @@ PROD_SCALAR_HTTP=404
 - **JWT**：无刷新令牌/服务端吊销；密钥轮换需重启并重新登录；本地/容器为 HTTP，生产需在反向代理终止 TLS。
 - **SQLite**：单机文件库；不支持多副本并发写/横向扩展；备份见 §2.2。
 - **OpenAPI/Scalar**：即使开启也仅本地/演示用途；Scalar UI 无 OAuth 登录流（手动填 Bearer）。
-- **演示账号口径**：`Seed__DemoUsers=true` 会把 `employee/engineer/admin` 及默认开发口令写入数据库（幂等），**禁止在公网/生产环境开启**；密码哈希为 PBKDF2-HMACSHA256，但口令本身是公开演示口令。
+- **演示账号口径**：`Seed__DemoUsers=true` 会把 8 个多角色/多部门演示账号（`admin`/`admin2`/`engineer`/`engineer2`/`engineer3`/`employee`/`employee2`/`employee3`）及默认开发口令写入数据库（幂等），**禁止在公网/生产环境开启**；`Seed__DemoProfile=rich` 仅追加演示工单，不改变规则；密码哈希为 PBKDF2-HMACSHA256，但口令本身是公开演示口令。
 - **PAD**：桌面 GUI 流仍手动运行，不进入 CI；容器演示不改变 PAD 读取本地 `exports\opsdesk-tickets.csv` 的流程。
 - **Docker 本机未实跑**：本机无 docker 命令；容器构建/健康/持久化以 CI `opsdesk-docker` job 为准（若 CI 环境不满足，需在具备 Docker 的机器复跑 §2 命令）。
 - **新版前端构建产物不入库**：`src/OpsDesk.Api/wwwroot/app/` 被 `.gitignore` 忽略；`scripts/run-local-demo.ps1` 的 STEP 1/6 会自动 `npm ci` + `npm run build` 并在 STEP 4/6 校验 `/app/` 200，干净克隆直接用一条命令即可看到新版前端（`-SkipWebBuild` 可跳过构建走 `/demo.html` 保底）；仅手动 `dotnet run` 前需在 `apps/opsdesk-web` 执行 `npm run build`。容器内由 Node 阶段自动重建，无需本机构建。

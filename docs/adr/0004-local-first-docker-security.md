@@ -28,7 +28,7 @@ Week22 引入了容器与安全开关，Week23 新增新版 Web 前端后，需�
    - `docker-compose.opsdesk.yml`：`18090:8080`，`Production` + 显式 `Seed__DemoUsers=true`/`OpenApi__Enabled=true` 并注明仅本地演示；不修改既有 Maintenance v0 的 `Dockerfile`/`docker-compose.yml`。
 3. **安全默认值**：
    - Production 默认 `Seed__DemoUsers=false`、`OpenApi__Enabled=false`；仅显式 `true` 开启（见 ADR-0002）。
-   - 登录按 IP 限流 5 次/分钟（429 `rate_limited`）；密钥只经 User Secrets/环境变量；Demonstration 口令禁止公网使用。
+   - 登录按 IP 限流默认 5 次/分钟（`Auth:LoginRateLimit:PermitLimit` 可配置；本地演示脚本设 100 支持 8 个演示账号切换；429 `rate_limited`）；密钥只经 User Secrets/环境变量；Demonstration 口令禁止公网使用。
    - 事务边界：审计全部写操作为单次 `SaveChangesAsync`（EF 隐式事务），不拆显式事务，补失败原子性测试；`Version` 乐观并发与 `TicketNumber` 重试保持。
 4. **自动化与 CI**：
    - CI 5 个 job：Build/Test/Coverage、Teams Tab Build、OpsDesk Web Build（`npm ci` + `npm run build` + artifact）、OpsDesk Docker Build/Smoke（含 `/app/` 冒烟、登录导出、OpenAPI、restart 持久化）、v0 Maintenance Docker Smoke。

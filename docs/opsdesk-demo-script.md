@@ -1,6 +1,6 @@
 # OpsDesk 演示脚本与视频分镜（3–5 分钟）
 
-- 日期：2026-12-17
+- 日期：2026-12-17（2026-12-24 注明：视频与截图对应 base 档 8 条基线，多角色丰富演示档未重录）
 - 视频文件：[docs/demo/opsdesk-demo.mp4](demo/opsdesk-demo.mp4)（1280×720，约 4 分 36 秒，H.264 + AAC，中文旁白 + 画面字幕）
 - 封面：[docs/images/opsdesk-demo-cover.png](images/opsdesk-demo-cover.png)
 - 关联：[README](../README.md)、[architecture.md](architecture.md)、[opsdesk-web.md](opsdesk-web.md)、[opsdesk-pad-e2e.md](opsdesk-pad-e2e.md)、[business-analysis.md](business-analysis.md)
@@ -11,6 +11,7 @@
 - 终端段落展示 `scripts/run-local-demo.ps1` 的**真实运行输出摘录**；PAD 段落使用 Week21 本机真实 PAD 运行截图（`opsdesk-pad-daily-live.png`、`opsdesk-pad-high-live.png`）与 `scripts/verify-pad-live.ps1` 的真实校验结果。
 - 旁白由 Windows 中文 TTS（Microsoft Huihui Desktop）合成；视频只做片段拼接与字幕/旁白叠层，**不伪造** Teams/云端画面、不伪造 PAD 自动运行（桌面 GUI 流仍由人手动运行）、不展示任何密钥或 token。
 - Docker 本机未安装，未录制 Docker 启动画面；容器证据以 CI `OpsDesk Docker Build / Smoke` job 为准并在分镜中说明。
+- **Week24 多角色补充（未重录）**：视频、10 张前端截图与 PAD 输出均对应 **base 档 8 条工单**；后续新增的 8 个多角色/多部门演示账号（登录页两列布局）与 `run-local-demo.ps1 -RichDemo`（24 条跨部门工单）未重录进视频，分镜 S04 的登录页画面为 Week23 三账号版本。S10 数字卡中的 104/220 为录制时口径，当前测试为 **108/224**；登录限流默认仍 5 次/分钟且可通过 `Auth:LoginRateLimit:PermitLimit` 配置（本地演示脚本设 100 以支持 8 账号切换）。
 
 ## 2. 分镜表（与视频时间点对应）
 
@@ -70,7 +71,7 @@ S12 代码、架构文档、四份 ADR、演示脚本和面试指南都在仓库
    也可以用 `scripts/run-web-e2e.ps1` 起一个全新种子库 Production API（端口 18092）录屏。
 3. **浏览器状态**：关闭旧标签页/无关通知；使用 1280×720 视口；不打开 DevTools/网络面板，避免 token 入镜；演示账号一键填入即可，不显示密钥。
 4. **PAD 截图与校验**：确认 `docs/images/opsdesk-pad-daily-live.png`、`opsdesk-pad-high-live.png` 为最新真实截图；运行 `scripts/verify-pad-live.ps1` 确认 `PAD_LIVE: PASS`；PAD 桌面流不放入录屏自动执行。
-5. **数字核对**：OpsDesk 104 / 全方案 220 / E2E 30 / CI 5 job / 种子 8 工单（High 未闭环 3：`#1/#5/#7`；待审批 3；已关闭 3；Employee 可见 4、Engineer 2）。
+5. **数字核对**：当前仓库 OpsDesk **108** / 全方案 **224** / E2E 30 / CI 5 job / base 种子 8 工单（High 未闭环 3：`#1/#5/#7`；待审批 3；已关闭 3；Employee 可见 4、Engineer 2）；`-RichDemo` 为 24 条（8 个多角色账号）。注：视频 S10 数字卡录制时为 104/220，旁白与画面保持一致，重录时再更新。
 6. **录屏**：可用 Windows Game Bar（Win+G）或 OBS 录真实浏览器操作；本视频由 Playwright 真实页面逐帧采集 + 中文字幕叠层 + Windows 中文 TTS 旁白 + ffmpeg H.264 合成，未使用假数据界面或云上伪造画面。
 7. **发布检查**：核对 README 视频链接、`docs/images/opsdesk-demo-cover.png`、视频时长与体积；确认视频内无密钥/token/本地敏感路径（终端片段只有临时 GUID 数据库路径与本地仓库路径）。
 

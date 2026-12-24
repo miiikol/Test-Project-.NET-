@@ -24,7 +24,7 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 
 ## 作品速览（约 100 字）
 
-> **OpsDesk** 是一个本地优先的设备维保工单闭环平台：报修 → 派单 → High 高风险审批 ↔ 关闭 → 重开/复审 → CSV 导出 → PAD 实时日报/高优先级/归档。.NET 10 + EF Core SQLite + JWT/RBAC 后端，React 19 + Fluent UI 9 新版 Web 前端，Docker 多阶段与 5 job CI；104/220 测试、30 项 E2E、PAD 自动校验。无租户环境不伪造云上结果，边界全部如实记录。
+> **OpsDesk** 是一个本地优先的设备维保工单闭环平台：报修 → 派单 → High 高风险审批 ↔ 关闭 → 重开/复审 → CSV 导出 → PAD 实时日报/高优先级/归档。.NET 10 + EF Core SQLite + JWT/RBAC 后端，React 19 + Fluent UI 9 新版 Web 前端，Docker 多阶段与 5 job CI；108/224 测试、30 项 E2E、PAD 自动校验。无租户环境不伪造云上结果，边界全部如实记录。
 
 [![OpsDesk 演示视频封面](docs/images/opsdesk-demo-cover.png)](docs/demo/opsdesk-demo.mp4)
 
@@ -35,20 +35,39 @@ OpsDesk 是一个设备维修工单闭环系统：报修 → 分配 → 处理 �
 
 ## 快速开始（OpsDesk）
 
-### 方式一：一键演示 + 实时导出（推荐，自动生成临时 JWT 密钥）
+### 方式零：一键启动（日常使用 / 面试演示）
 
-脚本共 **6 步**：STEP 1/6 **自动构建新版前端**（`apps\opsdesk-web`；缺 `node_modules` 时先 `npm ci`）→ STEP 2/6 构建 API → STEP 3/6 空库迁移启动 API → STEP 4/6 检查 `/demo.html` 与 `/app/` 均 200 → STEP 5/6 admin 登录 JWT 对账 PASS（`1,5,7`）→ STEP 6/6 导出 `exports\opsdesk-tickets.csv`（8 行 / 10 列）并打印地址与 PAD 下一步；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留 API。干净克隆后直接运行即可看到新版前端 `/app/`；无 Node 环境可加 `-SkipWebBuild` 使用 `/demo.html` 保底。
+根目录新增两个双击即可运行的启动器：
+
+- **`start-opsdesk.cmd`**：构建前端（首次自动 `npm ci`）→ 构建 API → 在独立 PowerShell 窗口启动 API（窗口标题 `OpsDesk API - close this window to stop`）→ 等 `/health` → 自动打开默认浏览器的 `/app/`。数据保存在 `%LOCALAPPDATA%\OpsDesk\opsdesk.db`，多次启动保留数据；**关闭 OpsDesk API 窗口即停止服务**。
+- **`start-opsdesk-demo.cmd`**：同上，但会 `-Fresh` 重置本地 OpsDesk DB，每次都是 8 条基线种子 + 8 个多角色演示账号（适合面试演示/复现）；加 `-RichDemo` 可切换为丰富演示档（24 条跨部门工单）。
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
-powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
+# 命令行等价（可选参数）
+powershell -ExecutionPolicy Bypass -File scripts\start-opsdesk.ps1 -NoBrowser -Port 18090
+powershell -ExecutionPolicy Bypass -File scripts\start-opsdesk.ps1 -Fresh                 # 重置数据（base 档 8 条）
+powershell -ExecutionPolicy Bypass -File scripts\start-opsdesk.ps1 -Fresh -RichDemo      # 重置数据（rich 档 24 条）
+powershell -ExecutionPolicy Bypass -File scripts\start-opsdesk.ps1 -SkipWebBuild         # 只起 API + /demo.html 保底
+```
+
+> 一键启动只负责“起服务 + 打开页面”，**不会**触发 PAD 或执行对账；完整 PAD 闭环请用下方方式一（会导出 `exports\opsdesk-tickets.csv` 并校验）。演示账号为多角色/多部门 8 个账号（`admin`、`admin2`、`engineer`、`engineer2`、`engineer3`、`employee`、`employee2`、`employee3`，仅本地演示；完整表格见下方「开发账号」）；JWT 密钥每次启动临时生成、不落盘，重启后需重新登录。
+
+### 方式一：完整演示 + 实时导出（推荐验收/PAD 闭环，自动生成临时 JWT 密钥）
+
+脚本共 **6 步**：STEP 1/6 **自动构建新版前端**（`apps\opsdesk-web`；缺 `node_modules` 时先 `npm ci`）→ STEP 2/6 构建 API → STEP 3/6 空库迁移启动 API（默认 `Seed__DemoProfile=base`，`-RichDemo` 为 `rich`）→ STEP 4/6 检查 `/demo.html` 与 `/app/` 均 200 → STEP 5/6 基础档：admin 登录 JWT 对账 PASS（`1,5,7`）；丰富档：`verify-rich-demo.ps1` 校验 8 个账号的角色范围与 24 条工单分布（`MULTI_ROLE: PASS`）→ STEP 6/6 导出 `exports\opsdesk-tickets.csv`（base 8 行 / rich 24 行，固定 10 列）并打印地址与下一步；默认导出后停止 API（PAD 只读文件），`-KeepRunning` 保留 API。干净克隆后直接运行即可看到新版前端 `/app/`；无 Node 环境可加 `-SkipWebBuild` 使用 `/demo.html` 保底。
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -KeepRunning
+# 丰富演示档（多角色/多部门，24 条工单 + 8 个演示账号；推荐面试/作品演示时使用）
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -RichDemo -KeepRunning
 # 浏览器打开 http://127.0.0.1:18090/app/ （新版 Web 前端，脚本已自动构建）
 # 或旧版保底 http://127.0.0.1:18090/demo.html ，用 admin / Admin#123 登录
 # 然后在 Power Automate Desktop 手动运行 TicketDailyReport 与 HighPriorityOpenTickets_Live（读 exports\opsdesk-tickets.csv），
 # 最后运行：powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1
 ```
 
-> 需要 .NET 10 SDK 与 Node 24/npm（构建新版前端；`-SkipWebBuild` 可跳过）。PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责构建、起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
+> 需要 .NET 10 SDK 与 Node 24/npm（构建新版前端；`-SkipWebBuild` 可跳过）。PAD 是桌面 GUI 流，由人手动运行；`run-local-demo.ps1` 不触发 PAD，只负责构建、起 API、对账与导出；`verify-pad-live.ps1` 自动验收导出/日报/高优先级/归档。**`-RichDemo` 仅用于 UI/多角色演示**：它会把导出变成 24 行，PAD 校验（`verify-pad-live.ps1`）与演示视频/截图对应的是 base 8 条基线，需要走 PAD 闭环时请不要加 `-RichDemo`。详见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)。
 
 ### 方式二：手动运行
 
@@ -70,11 +89,25 @@ dotnet run --project src/OpsDesk.Api --launch-profile http
 
 ### 开发账号（仅本地演示；口令由 PBKDF2 哈希保存）
 
-| 用户名（EmployeeNo） | 口令 | 角色 | 部门 |
-| --- | --- | --- | --- |
-| employee | Employee#123 | Employee | Production |
-| engineer | Engineer#123 | Engineer | Facility |
-| admin | Admin#123 | Admin | Facility |
+| 用户名（EmployeeNo） | 口令 | 角色 | 部门 | 可见工单（base 8 条） | 可见工单（rich 24 条） |
+| --- | --- | --- | --- | --- | --- |
+| employee（张伟） | Employee#123 | Employee | Production | 4 | 10 |
+| employee2（孙丽） | Employee2#123 | Employee | Logistics | 0（空态） | 5 |
+| employee3（周杰） | Employee3#123 | Employee | Facility | 0（空态） | 5 |
+| engineer（李强） | Engineer#123 | Engineer | Facility | 2 | 5 |
+| engineer2（陈静） | Engineer2#123 | Engineer | Production | 3 | 7 |
+| engineer3（刘洋） | Engineer3#123 | Engineer | Logistics | 0（空态） | 4 |
+| admin（王敏） | Admin#123 | Admin | Facility | 8 | 24 |
+| admin2（赵磊） | Admin2#123 | Admin | Production | 8 | 24 |
+
+登录页 `/app/#/login` 会把这 8 个账号做成多角色/多部门按钮（点击即填入），方便直接切换不同管理员、工程师、员工视角；登录限流在本地演示脚本中显式调到 100 次/分钟（默认仍是 5 次/分钟），避免快速切换账号被 429 拦住。
+
+### 丰富演示档（`-RichDemo`：多角色 · 多部门 · 24 条工单）
+
+- 基础档（默认，`Seed__DemoProfile=base`）：8 个演示账号 + 8 条与样例 CSV 对齐的工单（`#1–#8`）；保持 PAD 对账（`1,5,7`）、E2E 30 checks、演示视频与截图的稳定基线不变。
+- 丰富档（`run-local-demo.ps1 -RichDemo` 或 `Seed__DemoProfile=rich`）：在 `#1–#8` 之上追加 `#9–#24` 共 16 条跨部门工单，**合计 24 条**：Open 10 / InProgress 6 / Closed 8；High 12 / Medium 7 / Low 5；部门 Facility 9 / Production 10 / Logistics 5；审批 Pending 6（`#1/#5/#7/#9/#14/#16`）、Approved 4（`#10/#13/#18/#23`）、Rejected 1（`#20`，可用于演示重新发起审批）。
+- 校验：`scripts/verify-rich-demo.ps1`（由 `run-local-demo.ps1 -RichDemo` 自动调用）按 JWT 逐账号核对角色范围（如 `engineer2` 只看到 Production 未闭环 `#1/#5/#7/#14/#15/#16/#17`、`employee2` 只看到 Logistics 自己的 `#20–#24`）并输出 `MULTI_ROLE: PASS`；`tests/OpsDesk.Tests/RichDemoSeedTests.cs` 离线覆盖种子分布、幂等与 API 权限。
+- 边界：丰富档只改变演示数据，不绕过任何业务规则（High+未闭环仍按审批状态拦截关闭）；它不改变导出契约列结构，但行数变为 24 行，因此 **PAD 校验 `verify-pad-live.ps1` 与 4 分 36 秒演示视频仍对应 base 8 条基线**。
 
 ### 工作台（登录后，Week20 产品化）
 
@@ -120,7 +153,7 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 ### OpenAPI / Scalar 与 CSV 导出（Week20）
 
 - OpenAPI JSON：`GET http://localhost:18090/openapi/v1.json`（匿名；声明 `Bearer` JWT securityScheme/securityRequirement）；Scalar UI：`http://localhost:18090/scalar/v1`（匿名，本地/演示用；在 Authorize 中填入登录返回的 token 调试）。
-- **Week22 安全开关**：`OpenApi__Enabled` 控制文档/UI；Development 默认开启，**Production 默认关闭（404）**，本地 compose / `run-local-demo.ps1` 显式开启并注明仅演示。`Seed__DemoUsers` 控制演示种子账号：Development 默认写入，**Production 默认不写入**（不会自动创建 `admin/Admin#123`），仅显式 `Seed__DemoUsers=true` 才写入。`POST /api/auth/login` 按 IP 限流 5 次/分钟，超限 429 ProblemDetails `rate_limited`。详见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
+- **Week22 安全开关**：`OpenApi__Enabled` 控制文档/UI；Development 默认开启，**Production 默认关闭（404）**，本地 compose / `run-local-demo.ps1` 显式开启并注明仅演示。`Seed__DemoUsers` 控制演示种子账号：Development 默认写入，**Production 默认不写入**（不会自动创建 `admin/Admin#123`），仅显式 `Seed__DemoUsers=true` 才写入；`Seed__DemoProfile=rich` 追加丰富演示档（24 条工单）。`POST /api/auth/login` 默认按 IP 限流 5 次/分钟（`Auth__LoginRateLimit__PermitLimit` 可配置；本地演示脚本设 100 以支持 8 账号切换），超限 429 ProblemDetails `rate_limited`。详见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
 - CSV 导出（仅 Admin）：`GET /api/exports/tickets.csv`，可选 `status` / `priority` / `department` 过滤；返回 `text/csv; charset=utf-8`（UTF-8 BOM），表头固定：
   `ticketId,title,device,status,priority,createdAt,closedAt,closedBy,department,approvalRequired`；`Content-Disposition: attachment; filename="opsdesk-tickets-<yyyyMMdd>.csv"`。字段 ↔ KPI / PAD 映射见 [docs/business-analysis.md](docs/business-analysis.md) §6.1。
 
@@ -157,14 +190,14 @@ docker compose -f docker-compose.opsdesk.yml down -v   # 清空数据卷（下�
 ### 测试与 CI（当前仓库状态）
 
 ```powershell
-# 核心（OpsDesk）测试：104 个（含登录/401/403/角色/工作台/导出/OpenAPI/种子与文档开关/限流/事务原子性/新版前端静态路由）
+# 核心（OpsDesk）测试：108 个（含登录/401/403/角色/工作台/导出/OpenAPI/种子与文档开关/限流/事务原子性/新版前端静态路由/丰富演示档多角色）
 dotnet test tests/OpsDesk.Tests -c Release
 
-# 全解决方案（OpsDesk 104 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 220）
+# 全解决方案（OpsDesk 108 + Maintenance.Api 70 + GraphDemo 12 + TicketBot 34 = 224）
 dotnet test DotNetM365Learning.sln -c Release
 ```
 
-- `tests/OpsDesk.Tests`：**104/104**（Model 2 + TicketService 41 + Api 20 + Auth 14 + Export 8 + OpsHardening 8 + Migration 1 + Reliability 9 + PadCsv 1）。
+- `tests/OpsDesk.Tests`：**108/108**（Model 2 + TicketService 41 + Api 20 + Auth 14 + Export 8 + OpsHardening 9 + Migration 1 + Reliability 9 + PadCsv 1 + RichDemoSeed 3）。
 - CI 位于 `.github/workflows/ci.yml`：Build/Test/Coverage、Teams Tab Build、**OpsDesk Web Build**（`npm ci` + `npm run build` + 上传 `wwwroot/app`）、OpsDesk Docker Build/Smoke（含 `/app/` 静态壳冒烟）、Docker Build/Health Smoke 五个 job；包含 OpsDesk API 离线测试步骤与 PAD CSV 对账测试；PAD 桌面 GUI 与浏览器 E2E 不进 CI（E2E 由 `scripts/run-web-e2e.ps1` 本机执行）。
 
 ## 项目结构
@@ -175,11 +208,11 @@ src/OpsDesk.Api/         OpsDesk 核心：Minimal API + EF Core SQLite 迁移 + 
   Services/              TicketService（业务规则+导出查询）+ AuthService（登录）
   Data/                  EF Core 迁移（InitialCreate + AddUserPasswordHash）+ SQLite（opsdesk.db / 容器 /app/data）
   Api/                   AuthEndpoints / TicketEndpoints / ExportEndpoints / CurrentUser
-  登录限流               Program.cs 中 Rate Limiter 策略（5 次/分钟/IP，超限 429）
+  登录限流               Program.cs 中 Rate Limiter 策略（默认 5 次/分钟/IP，超限 429；Auth__LoginRateLimit__PermitLimit 可配置，本地演示脚本设 100）
   静态托管               /app 精确路径重定向 + UseDefaultFiles/UseStaticFiles（/demo.html 保底）
 apps/opsdesk-web/        新版 Web 前端（Week23）：React 19 + TS + Vite 8 + Fluent UI 9；构建到 src/OpsDesk.Api/wwwroot/app；e2e Playwright 脚本
 Dockerfile.opsdesk + docker-compose.opsdesk.yml  OpsDesk 本地演示容器（node 构建前端 → sdk 发布 → 非 root runtime / healthcheck / 数据卷）
-tests/OpsDesk.Tests/     OpsDesk 测试 104 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/开关/限流/原子性/PAD 对账/前端静态路由）
+tests/OpsDesk.Tests/     OpsDesk 测试 108 个（业务/认证/迁移/并发/工作台/导出/OpenAPI/开关/限流/原子性/PAD 对账/前端静态路由/丰富演示档多角色）
 docs/adr/                ADR 0001（核心选择）、0002（JWT/种子）、0003（PAD 导出契约）、0004（本地优先/Docker/安全默认）
 docs/architecture.md     架构说明（架构图/数据流/状态机/安全/一致性/部署/测试策略/边界）
 docs/business-analysis.md 业务分析（干系人/AS-IS→TO-BE/规则/KPI/非功能/导出字段映射）
@@ -280,7 +313,7 @@ dotnet run --project src/Maintenance.Api
 
 | 方法 | 路径 | 说明 | 授权 |
 | --- | --- | --- | --- |
-| POST | `/api/auth/login` | 用户名密码换取 JWT | 匿名（限流 5 次/分钟/IP） |
+| POST | `/api/auth/login` | 用户名密码换取 JWT | 匿名（默认限流 5 次/分钟/IP，可配置） |
 | GET | `/api/tickets` | 分页 + status/keyword 筛选 | 登录用户 |
 | GET | `/api/tickets/{id}` | 工单详情 | 登录用户 |
 | GET | `/api/tickets/{id}/history` | 状态历史 | 登录用户 |
@@ -294,7 +327,7 @@ dotnet run --project src/Maintenance.Api
 - **密码哈希**：PBKDF2-HMACSHA256，随机 16 字节盐、10 万次迭代、32 字节密钥，固定时间比较。
 - **JWT**：HS256，校验 issuer / audience / 签名 / 有效期（默认 60 分钟，时钟偏移 30 秒）。
 - **角色授权**：策略 `EngineerOrAdmin`、`AdminOnly` 统一在 Program 注册。
-- **登录限流**：按 IP 固定窗口，每分钟 5 次，超限返回 `429 ProblemDetails` + `Retry-After`。
+- **登录限流**：按 IP 固定窗口，默认每分钟 5 次（`Auth__LoginRateLimit__PermitLimit` 可配置；本地演示脚本为多账号切换显式设 100，默认不变），超限返回 `429 ProblemDetails` + `Retry-After`。
 - **CORS**：`Cors:AllowedOrigins` 白名单，仅允许配置的来源携带任意头/方法。
 - **安全响应头**：`X-Content-Type-Options`、`X-Frame-Options: DENY`、`Referrer-Policy`、`Permissions-Policy`、`COOP/CORP`，API 响应启用严格 CSP。
 - **隐藏技术栈**：Kestrel `AddServerHeader = false`。
@@ -357,8 +390,8 @@ curl -f http://localhost:18080/health/ready
   - `tests/Maintenance.Api.Tests`：70 个测试（PBKDF2 4、JWT 2、EF 工单服务 5、认证/权限矩阵 10、安全 4、健康检查 2、Production 行为 4、Graph/SharePoint mock 39）。
   - `tests/GraphDemo.Tests`：12 个 mock 测试，使用假令牌与假 HTTP Handler，不需要租户或用户。
   - `tests/TicketBot.Tests`：34 个测试（命令解析、Adaptive Card、API 客户端、回复分发、超时扫描、会话存储），全部离线。
-  - `tests/OpsDesk.Tests`（OpsDesk 核心）：104 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账、JWT 登录/401/403/角色/工作台契约、Week20 的 CSV 导出 8 个与工作台产品化契约 1 个、Week22 安全开关/限流/原子性 8 个、Week23 `/app` 重定向 1 个），随 `dotnet test`/CI 自动运行。
-  - 全解决方案合计 **220 个测试**。
+  - `tests/OpsDesk.Tests`（OpsDesk 核心）：108 个测试（迁移、模型/种子、BR-01/02/03、部门范围、字段权限、审批生命周期、重开重新审批、乐观并发、编号并发、关闭 409 细分、`/api/users` 范围、最小 API E2E、PAD CSV 对账、JWT 登录/401/403/角色/工作台契约、Week20 的 CSV 导出 8 个与工作台产品化契约 1 个、Week22 安全开关/限流/原子性 8 个、Week23 `/app` 重定向 1 个、Week24 丰富演示档多角色 3 个与可配置限流 1 个），随 `dotnet test`/CI 自动运行。
+  - 全解决方案合计 **224 个测试**。
 
 ```powershell
 # 本地跑测试
@@ -554,13 +587,14 @@ $env:SharePoint__ListName = "TicketArchives"
 
 ### OpsDesk 核心（v2.5，Week20 命名产品化 + Week21 PAD 实时 + Week22 运维加固 + Week23 新版 Web 前端 + Week24 作品包装）
 
-`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，104 个测试）+ `apps/opsdesk-web`（新版 Web 前端）+ 作品文档/视频（架构、4 篇 ADR、演示脚本与视频、面试指南），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar、CSV 导出、PAD 实时闭环、Week22 安全/运维加固、Week23 产品化前端与 Week24 作品化：
+`src/OpsDesk.Api`（Minimal API，Week20 由 `src/DataversePrototype` 改名）+ `tests/OpsDesk.Tests`（xUnit，108 个测试）+ `apps/opsdesk-web`（新版 Web 前端）+ 作品文档/视频（架构、4 篇 ADR、演示脚本与视频、面试指南），在规则 v2.4 基础上统一品牌/路径，并补齐工作台仪表概览、OpenAPI/Scalar、CSV 导出、PAD 实时闭环、Week22 安全/运维加固、Week23 产品化前端、Week24 作品化与丰富演示档：
 
 ```powershell
 # 一键演示（STEP 1/6 自动构建新版前端；自动生成临时 JWT 密钥；显式 Seed__DemoUsers=true/OpenApi__Enabled=true 仅本地演示；
 # 含 STEP 6/6 实时导出 exports\opsdesk-tickets.csv；默认退出清理 API，-KeepRunning 保留；-SkipWebBuild 跳过前端构建）
-powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1
-powershell -ExecutionPolicy Bypass -File scripts/run-local-demo.ps1 -KeepRunning
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -KeepRunning
+powershell -ExecutionPolicy Bypass -File scripts\run-local-demo.ps1 -RichDemo -KeepRunning
 
 # 手动运行前需配置 Jwt__SigningKey（见顶部「快速开始（OpsDesk）」）
 dotnet run --project src/OpsDesk.Api --launch-profile http
@@ -568,7 +602,7 @@ dotnet run --project src/OpsDesk.Api --launch-profile http
 # 容器本地演示（需 JWT_SIGNING_KEY）
 docker compose -f docker-compose.opsdesk.yml up -d --build
 
-# 核心测试（104 个）
+# 核心测试（108 个）
 dotnet test tests/OpsDesk.Tests -c Release
 
 # 新版前端构建（产物到 wwwroot/app，gitignore）与 E2E（30 checks）
@@ -594,6 +628,7 @@ powershell -ExecutionPolicy Bypass -File scripts/verify-pad-live.ps1
 - Week22（运维加固）：`Seed__DemoUsers` 与 `OpenApi__Enabled` 显式开关（Production 默认关闭，Development 默认开启；本地 compose / 一键脚本显式开启并注明仅演示）；`POST /api/auth/login` 按 IP 5 次/分钟限流（超限 429 ProblemDetails `rate_limited`）；事务边界审计结论为所有写操作单次 `SaveChanges`（隐式事务），补失败原子性测试，不拆显式事务；`Dockerfile.opsdesk` + `docker-compose.opsdesk.yml`（非 root、healthcheck、数据卷 `opsdesk-data`、`JWT_SIGNING_KEY` 必填）；`docs/opsdesk-ops.md`。详见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)。
 - Week23（新版 Web 前端）：新增 `apps/opsdesk-web`（React 19 + TypeScript + Vite 8.4.2 + Fluent UI 9，`base=/app/`，dev 代理 5174→18090，构建输出 `src/OpsDesk.Api/wwwroot/app` 已 gitignore）；hash 路由（`#/login`、`#/dashboard`、`#/tickets`、`#/tickets/:id`、`#/approvals`、`#/reports`）；登录/401 过期/退出；App Shell 响应式 + 390px；Dashboard KPI 与分布图/近期工单/待审批；工单筛选排序分页/移动卡片；详情审批/关闭/重开/重新发起 + 409 中文错误 + 确认弹窗 + 禁用原因；审批队列操作后自动刷新；导出 CSV/High+未闭环/PAD 步骤；`Program.cs` 精确路径 `/app` → `/app/`（`ApiTests` 新增 1 测试，OpsDesk **104/104**、全解决方案 **220/220**）；`Dockerfile.opsdesk` 加 `node:24-alpine` 前端构建阶段，CI 新增 `opsdesk-web` job 并在 `opsdesk-docker` 冒烟 `/app/`；`scripts/run-web-e2e.ps1` + Playwright 30 checks + 10 张截图；`docs/opsdesk-web.md`。详见 [docs/opsdesk-web.md](docs/opsdesk-web.md)。
 - Week24（作品包装）：修复干净克隆体验——`run-local-demo.ps1` 升级为 6 步（STEP 1/6 自动 `npm ci` + `npm run build`，STEP 4/6 同时校验 `/demo.html` 与 `/app/` 均 200；`-SkipWebBuild` 可跳过前端构建走 `/demo.html` 保底）；新增 [docs/architecture.md](docs/architecture.md)（上下文/容器/组件、ER、登录/审批关闭重开/导出 PAD 时序、状态机、安全、一致性、部署、可观测性、测试策略、边界）；新增 [ADR-0002](docs/adr/0002-auth-jwt-demo-seed.md)（JWT/PBKDF2/种子开关）、[ADR-0003](docs/adr/0003-pad-export-contract.md)（PAD 导出契约）、[ADR-0004](docs/adr/0004-local-first-docker-security.md)（本地优先/Docker/安全默认）；新增 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md) 与真实演示视频 [docs/demo/opsdesk-demo.mp4](docs/demo/opsdesk-demo.mp4)（约 4 分 36 秒，中文旁白+字幕，封面 `docs/images/opsdesk-demo-cover.png`）；新增 [docs/interview-guide.md](docs/interview-guide.md)（30 秒/2 分钟/5 分钟讲法、20 问、边界声明、Tenant Sprint、简历 bullet 与作品集摘要）；文档测试数字保持 104/220。
+- Week24 补充（丰富演示档与多角色登录）：`PrototypeSeeder` 增至 **8 个多角色/多部门演示账号**（2 Admin / 3 Engineer / 3 Employee）；新增 `Seed:DemoProfile=rich`（`run-local-demo.ps1 -RichDemo` / `start-opsdesk.ps1 -RichDemo`）在 8 条基线上追加 `#9–#24` 共 24 条工单（状态 Open 10 / InProgress 6 / Closed 8；优先级 High 12 / Medium 7 / Low 5；部门 Facility 9 / Production 10 / Logistics 5；审批 Pending 6 / Approved 4 / Rejected 1）；`/app/` 登录页 8 账号一键填入；新增 `scripts/verify-rich-demo.ps1`（`MULTI_ROLE: PASS`）与 `RichDemoSeedTests`；登录限流改为 `Auth:LoginRateLimit:PermitLimit` 可配置（默认仍 **5 次/分钟**，本地演示脚本显式设 100 以支持快速切换账号）；测试 **108/224**；PAD 校验、视频与截图仍保持 base 8 条基线。
 - 规则与测试映射、5 步演示脚本、curl 示例、与云端 Dataverse 差异见 [docs/dataverse-prototype.md](docs/dataverse-prototype.md)；架构见 [docs/architecture.md](docs/architecture.md)；决策见 [docs/adr/0001-core-backend.md](docs/adr/0001-core-backend.md)、[0002](docs/adr/0002-auth-jwt-demo-seed.md)、[0003](docs/adr/0003-pad-export-contract.md)、[0004](docs/adr/0004-local-first-docker-security.md)；业务分析见 [docs/business-analysis.md](docs/business-analysis.md)；PAD 实时闭环见 [docs/opsdesk-pad-e2e.md](docs/opsdesk-pad-e2e.md)；运维安全见 [docs/opsdesk-ops.md](docs/opsdesk-ops.md)；新版前端见 [docs/opsdesk-web.md](docs/opsdesk-web.md)；演示脚本见 [docs/opsdesk-demo-script.md](docs/opsdesk-demo-script.md)；面试指南见 [docs/interview-guide.md](docs/interview-guide.md)。
 
 ## 部署

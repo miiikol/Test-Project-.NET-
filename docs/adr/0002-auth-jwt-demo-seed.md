@@ -20,9 +20,9 @@ OpsDesk 早期用 `X-Demo-User` 请求头模拟身份；Week19 切到真实登�
 2. **口令存储**：PBKDF2-HMACSHA256，随机 16 字节盐、10 万次迭代、32 字节密钥、固定时间比较；只存哈希，不返回给 DTO。
 3. **令牌**：HS256 JWT，校验 issuer/audience/签名/有效期（默认 60 分钟、时钟偏移 30 秒）；签名密钥 ≥32 字符，仅由 User Secrets 或环境变量 `Jwt__SigningKey` 提供，不入库。
 4. **端点保护**：除登录外所有 `/api/*` 必须带 `Authorization: Bearer <token>`；从 JWT claims 取 `MntUser.Id` 作为服务层 `actorId`；`X-Demo-User` 移除；`/health`、`/app/`（静态壳）、`/demo.html`、`/` 匿名。401 返回 `WWW-Authenticate: Bearer` + ProblemDetails `code=unauthorized`。
-5. **登录限流**：按连接 IP 固定窗口 5 次/分钟，超限 429 ProblemDetails `code=rate_limited` + `Retry-After`；不做永久锁定，避免账号枚举。
-6. **演示种子开关**：`Seed:DemoUsers`（环境变量 `Seed__DemoUsers`），未配置时取 `Environment.IsDevelopment()`；Development 默认写入 `employee/engineer/admin` 与 8 条种子工单，**Production 默认不写入**，仅显式 `true` 才写入（幂等）。`OpenApi:Enabled`（`OpenApi__Enabled`）同理控制 `/openapi/v1.json` 与 `/scalar/v1`，Production 默认关闭。
-7. **本地显式开启**：`scripts/run-local-demo.ps1`、`docker-compose.opsdesk.yml` 显式设置两项开关并注明“仅本地演示”；脚本退出恢复环境变量；启动日志打印开关状态但不输出密钥/口令。
+5. **登录限流**：按连接 IP 固定窗口默认 5 次/分钟（`Auth:LoginRateLimit:PermitLimit` 可配置，`<=0` 回退 5；本地演示脚本显式设 100 以支持 8 个演示账号快速切换），超限 429 ProblemDetails `code=rate_limited` + `Retry-After`；不做永久锁定，避免账号枚举。
+6. **演示种子开关**：`Seed:DemoUsers`（环境变量 `Seed__DemoUsers`），未配置时取 `Environment.IsDevelopment()`；Development 默认写入 8 个多角色/多部门演示账号（2 Admin / 3 Engineer / 3 Employee）与 8 条基础种子工单，**Production 默认不写入**，仅显式 `true` 才写入（幂等）；`Seed:DemoProfile=rich` 时再幂等追加 `#9–#24` 共 24 条跨部门工单（Week24 补充）。`OpenApi:Enabled`（`OpenApi__Enabled`）同理控制 `/openapi/v1.json` 与 `/scalar/v1`，Production 默认关闭。
+7. **本地显式开启**：`scripts/run-local-demo.ps1`、`scripts/start-opsdesk.ps1`、`docker-compose.opsdesk.yml` 显式设置两项开关并注明“仅本地演示”；脚本退出恢复环境变量；启动日志打印开关状态（含 `Seed:DemoProfile` 与限流阈值）但不输出密钥/口令。
 8. **前端会话**：新版前端与 `/demo.html` 均将 JWT 存 `sessionStorage`（新版 key `opsdesk_app_session`），刷新保持、关标签页清除；401 自动清会话并提示过期回登录页；退出清空。
 
 ## 备选方案与代价（Alternatives）
@@ -40,7 +40,7 @@ OpsDesk 早期用 `X-Demo-User` 请求头模拟身份；Week19 切到真实登�
 
 ### 正面
 
-- 认证边界真实可测：OpsDesk 104 个测试覆盖登录、JWT claims、错误口令 401、缺失/篡改/过期 token 401、角色 403、登录限流 429、Production 默认不种子/不暴露文档。
+- 认证边界真实可测：OpsDesk 108 个测试覆盖登录、JWT claims、错误口令 401、缺失/篡改/过期 token 401、角色 403、登录限流 429（含可配置限流）、Production 默认不种子/不暴露文档、8 个多角色演示账号与 rich 档范围。
 - 演示可复现：`scripts/run-local-demo.ps1` 自动生成随机 JWT 密钥、显式开启本地演示开关；脚本与 PAD 对账直接用登录返回的 `accessToken`，无需手工填 token。
 - 安全默认值清晰：Production 直接部署不会出现公开演示账号或接口文档；本地 compose/脚本的显式开启一目了然。
 - 成本低：复用 v0 `JwtOptions`/`JwtTokenService`/`Pbkdf2PasswordHasher` 思路，服务层规则无需重写。
