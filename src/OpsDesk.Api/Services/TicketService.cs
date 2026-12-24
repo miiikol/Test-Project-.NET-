@@ -471,7 +471,11 @@ public sealed class TicketService(DataverseDbContext db)
             if (ticket.Priority == TicketPriority.High)
             {
                 // v2.2 重开策略：High 工单重开必须重新审批，旧审批保留作审计，新建 Pending 拦截再次关闭。
-                var approver = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Role == UserRole.Admin, ct)
+                // 存在多个 Admin（丰富演示档）时按 EmployeeNo 排序取第一个，保证审批人确定可复现。
+                var approver = await db.Users.AsNoTracking()
+                    .Where(u => u.Role == UserRole.Admin)
+                    .OrderBy(u => u.EmployeeNo)
+                    .FirstOrDefaultAsync(ct)
                     ?? throw Validation("没有可用的 Admin 审批人");
                 var latestCreated = await db.Approvals
                     .Where(a => a.TicketId == ticket.Id)
@@ -700,7 +704,11 @@ public sealed class TicketService(DataverseDbContext db)
             return;
         }
 
-        var approver = await db.Users.FirstOrDefaultAsync(u => u.Role == UserRole.Admin, ct)
+        // 存在多个 Admin（丰富演示档）时按 EmployeeNo 排序取第一个，保证审批人确定可复现。
+        var approver = await db.Users
+            .Where(u => u.Role == UserRole.Admin)
+            .OrderBy(u => u.EmployeeNo)
+            .FirstOrDefaultAsync(ct)
             ?? throw Validation("没有可用的 Admin 审批人");
         // 保证新审批记录的 CreatedAt 晚于历史记录，便于用最新审批判断关闭条件。
         var latestCreated = await db.Approvals

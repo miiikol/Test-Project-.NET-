@@ -10,7 +10,7 @@ param(
 # Week21: export live OpsDesk tickets for PAD (ASCII-only for Windows PowerShell 5.1):
 #   1. POST /api/auth/login -> Bearer JWT (token kept in memory only, never written to disk)
 #   2. GET /api/exports/tickets.csv (Admin only) -> exports\opsdesk-tickets.csv (UTF-8 BOM preserved)
-#   3. validate header (10 columns) and data rows (fresh seed = 8)
+#   3. validate header (10 columns) and data rows (base seed = 8; rich demo profile = 24 via -ExpectedRows 24)
 # Default output path: <repo>\exports\opsdesk-tickets.csv (exports/ is gitignored).
 
 $ErrorActionPreference = 'Stop'

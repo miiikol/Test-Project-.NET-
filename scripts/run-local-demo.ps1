@@ -2,20 +2,23 @@ param(
     [int]$Port = 18090,
     [string]$Configuration = 'Release',
     [switch]$KeepRunning,
-    [switch]$SkipWebBuild
+    [switch]$SkipWebBuild,
+    [switch]$RichDemo
 )
 
 # One-command local demo (ASCII-only for Windows PowerShell 5.1):
 #   1. build the React/Fluent web frontend (apps\opsdesk-web -> src\OpsDesk.Api\wwwroot\app)
 #   2. build the API
 #   3. start the API on a fresh empty SQLite database (EF Core Migrate + seed)
+#      default profile=base (8 tickets); -RichDemo sets profile=rich (adds #9-#24 = 24 tickets, 8 accounts)
 #   4. wait for /health, check /demo.html and /app/ (new web UI)
-#   5. verify PAD CSV <-> API reconciliation (expected 1,5,7)
-#   6. login (admin JWT) and export live tickets to exports\opsdesk-tickets.csv (10 cols / 8 rows)
+#   5. base: verify PAD CSV <-> API reconciliation (expected 1,5,7)
+#      rich: verify multi-role scopes (admin/admin2, 3 engineers, 3 employees) via scripts\verify-rich-demo.ps1
+#   6. login (admin JWT) and export live tickets to exports\opsdesk-tickets.csv (10 cols; 8 rows base / 24 rows rich)
 #      then print /app/ and /demo.html URLs and PAD next steps; stop the API on exit unless -KeepRunning is passed
 # Requires: .NET 10 SDK; Node 24 / npm for the new web UI build (or pass -SkipWebBuild to use /demo.html).
 # PAD flows (TicketDailyReport / HighPriorityOpenTickets_Live) are desktop GUI flows and are run
-# manually in Power Automate Desktop after this script; then run scripts\verify-pad-live.ps1.
+# manually in Power Automate Desktop after this script; then run scripts\verify-pad-live.ps1 (base profile only).
 
 $ErrorActionPreference = 'Stop'
 
@@ -25,6 +28,7 @@ $webIndex = Join-Path $repoRoot 'src\OpsDesk.Api\wwwroot\app\index.html'
 $project = Join-Path $repoRoot 'src\OpsDesk.Api\OpsDesk.Api.csproj'
 $dll = Join-Path $repoRoot ("src\OpsDesk.Api\bin\{0}\net10.0\OpsDesk.Api.dll" -f $Configuration)
 $verifyScript = Join-Path $repoRoot 'scripts\verify-pad-high-open.ps1'
+$richVerifyScript = Join-Path $repoRoot 'scripts\verify-rich-demo.ps1'
 $exportScript = Join-Path $repoRoot 'scripts\export-opsdesk-tickets.ps1'
 $exportCsv = Join-Path $repoRoot 'exports\opsdesk-tickets.csv'
 $csvPath = Join-Path $repoRoot 'high-priority-open-2026-12-13.csv'
@@ -36,6 +40,8 @@ $oldConn = $env:ConnectionStrings__Default
 $oldUrls = $env:ASPNETCORE_URLS
 $oldJwtKey = $env:Jwt__SigningKey
 $oldSeedDemoUsers = $env:Seed__DemoUsers
+$oldSeedDemoProfile = $env:Seed__DemoProfile
+$oldLoginRateLimit = $env:Auth__LoginRateLimit__PermitLimit
 $oldOpenApiEnabled = $env:OpenApi__Enabled
 
 function Test-PortInUse([int]$p) {
@@ -118,12 +124,17 @@ try {
         throw ("built dll not found: {0}" -f $dll)
     }
 
-    Write-Output 'STEP 3/6: starting API on a fresh empty database (EF Core Migrate + seed) ...'
+    $seedProfile = 'base'
+    if ($RichDemo) { $seedProfile = 'rich' }
+    Write-Output ('STEP 3/6: starting API on a fresh empty database (EF Core Migrate + seed, profile={0}) ...' -f $seedProfile)
     $env:ConnectionStrings__Default = ('Data Source=' + $dbPath)
     $env:ASPNETCORE_URLS = $base
     # Local demo only: process runs in Production by default (no launchSettings), so explicitly
     # opt in to demo seed accounts and OpenAPI/Scalar; both stay off by default in Production.
     $env:Seed__DemoUsers = 'true'
+    $env:Seed__DemoProfile = $seedProfile
+    # Local demo only: allow quick switching between the 8 demo accounts (production default stays 5/min).
+    $env:Auth__LoginRateLimit__PermitLimit = '100'
     $env:OpenApi__Enabled = 'true'
     # Dev-only random JWT signing key for this demo process (never stored in repo).
     $env:Jwt__SigningKey = ([Guid]::NewGuid().ToString('N') + [Guid]::NewGuid().ToString('N'))
@@ -164,18 +175,35 @@ try {
         }
     }
 
-    Write-Output 'STEP 5/6: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
-    $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ApiBase $base -CsvPath $csvPath -Username 'admin' -Password 'Admin#123' -Expected '1,5,7' 2>&1
-    $verifyCode = $LASTEXITCODE
-    $verifyText = ($verifyOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
-    Write-Output $verifyText
-    if ($verifyCode -ne 0) {
-        throw ("PAD <-> API reconciliation failed (exit {0})" -f $verifyCode)
+    if ($RichDemo) {
+        Write-Output 'STEP 5/6: verifying multi-role demo dataset via /api/auth/login JWT (rich profile: 24 tickets / 8 accounts) ...'
+        $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $richVerifyScript -ApiBase $base 2>&1
+        $verifyCode = $LASTEXITCODE
+        $verifyText = ($verifyOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+        Write-Output $verifyText
+        if ($verifyCode -ne 0) {
+            throw ("rich demo multi-role verification failed (exit {0})" -f $verifyCode)
+        }
     }
-    Write-Output 'RECONCILE: PASS'
+    else {
+        Write-Output 'STEP 5/6: PAD <-> API reconciliation via /api/auth/login JWT (expected 1,5,7) ...'
+        $verifyOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $verifyScript -ApiBase $base -CsvPath $csvPath -Username 'admin' -Password 'Admin#123' -Expected '1,5,7' 2>&1
+        $verifyCode = $LASTEXITCODE
+        $verifyText = ($verifyOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
+        Write-Output $verifyText
+        if ($verifyCode -ne 0) {
+            throw ("PAD <-> API reconciliation failed (exit {0})" -f $verifyCode)
+        }
+        Write-Output 'RECONCILE: PASS'
+    }
 
     Write-Output 'STEP 6/6: exporting live tickets via JWT (/api/exports/tickets.csv) ...'
-    $exportOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $exportScript -ApiBase $base -Username 'admin' -Password 'Admin#123' -OutputCsv $exportCsv 2>&1
+    if ($RichDemo) {
+        $exportOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $exportScript -ApiBase $base -Username 'admin' -Password 'Admin#123' -OutputCsv $exportCsv -ExpectedRows 24 2>&1
+    }
+    else {
+        $exportOutput = & powershell -NoProfile -ExecutionPolicy Bypass -File $exportScript -ApiBase $base -Username 'admin' -Password 'Admin#123' -OutputCsv $exportCsv -ExpectedRows 8 2>&1
+    }
     $exportCode = $LASTEXITCODE
     $exportText = ($exportOutput | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine
     Write-Output $exportText
@@ -183,8 +211,14 @@ try {
         throw ("live export failed (exit {0})" -f $exportCode)
     }
     Write-Output 'EXPORT: PASS'
-    Write-Output ('PAD_NEXT: run TicketDailyReport and HighPriorityOpenTickets_Live in Power Automate Desktop (they read {0}), then run: powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1' -f $exportCsv)
-    Write-Output 'NOTE: PAD desktop flows are manual GUI steps; this script never triggers PAD. Data is deterministic only on a fresh DB/seed.'
+    if ($RichDemo) {
+        Write-Output ('SEED_PROFILE: rich (24 tickets / 8 accounts across Facility / Production / Logistics; export has 24 rows)')
+        Write-Output 'NOTE: PAD verify-pad-live.ps1 checks the base 8-ticket dataset; rerun without -RichDemo for the PAD walkthrough. PAD desktop flows are always manual GUI steps.'
+    }
+    else {
+        Write-Output ('PAD_NEXT: run TicketDailyReport and HighPriorityOpenTickets_Live in Power Automate Desktop (they read {0}), then run: powershell -ExecutionPolicy Bypass -File scripts\verify-pad-live.ps1' -f $exportCsv)
+        Write-Output 'NOTE: PAD desktop flows are manual GUI steps; this script never triggers PAD. Data is deterministic only on a fresh DB/seed.'
+    }
 
     Write-Output ('WEB_APP: {0}/app/' -f $base)
     Write-Output ('WORKBENCH: {0}/demo.html' -f $base)
@@ -211,6 +245,8 @@ finally {
     $env:ASPNETCORE_URLS = $oldUrls
     $env:Jwt__SigningKey = $oldJwtKey
     $env:Seed__DemoUsers = $oldSeedDemoUsers
+    $env:Seed__DemoProfile = $oldSeedDemoProfile
+    $env:Auth__LoginRateLimit__PermitLimit = $oldLoginRateLimit
     $env:OpenApi__Enabled = $oldOpenApiEnabled
 }
 

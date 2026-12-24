@@ -19,9 +19,14 @@ import { describeError } from '../errors';
 import { navigate, parseHash } from '../router';
 
 const DEMO_ACCOUNTS = [
-  { username: 'admin', password: 'Admin#123', role: 'Admin', label: '管理员', desc: '审批 / 关闭 / 重开 / 导出' },
-  { username: 'engineer', password: 'Engineer#123', role: 'Engineer', label: '工程师', desc: '本部门未闭环工单' },
-  { username: 'employee', password: 'Employee#123', role: 'Employee', label: '员工', desc: '仅自己创建的工单' },
+  { username: 'admin', password: 'Admin#123', role: 'Admin', label: '管理员', desc: 'Facility · 审批 / 关闭 / 导出' },
+  { username: 'admin2', password: 'Admin2#123', role: 'Admin', label: '管理员', desc: 'Production · 全局审批 / 导出' },
+  { username: 'engineer', password: 'Engineer#123', role: 'Engineer', label: '工程师', desc: 'Facility · 本部门未闭环' },
+  { username: 'engineer2', password: 'Engineer2#123', role: 'Engineer', label: '工程师', desc: 'Production · 本部门未闭环' },
+  { username: 'engineer3', password: 'Engineer3#123', role: 'Engineer', label: '工程师', desc: 'Logistics · 本部门未闭环' },
+  { username: 'employee', password: 'Employee#123', role: 'Employee', label: '员工', desc: 'Production · 仅自己的工单' },
+  { username: 'employee2', password: 'Employee2#123', role: 'Employee', label: '员工', desc: 'Logistics · 仅自己的工单' },
+  { username: 'employee3', password: 'Employee3#123', role: 'Employee', label: '员工', desc: 'Facility · 仅自己的工单' },
 ];
 
 export function LoginPage() {
@@ -93,7 +98,7 @@ export function LoginPage() {
             </li>
           </ul>
           <div className="demo-accounts">
-            <div className="demo-accounts-title">本地演示账号（点击填入）</div>
+            <div className="demo-accounts-title">本地演示账号（多角色 · 多部门，点击填入）</div>
             {DEMO_ACCOUNTS.map((account) => (
               <button
                 key={account.username}
@@ -109,6 +114,9 @@ export function LoginPage() {
                 <span className="demo-account-desc">{account.desc}</span>
               </button>
             ))}
+            <div className="demo-accounts-note">
+              Facility / Production / Logistics 三个部门。运行 <code>run-local-demo.ps1 -RichDemo</code> 可追加 16 条跨部门工单（共 24 条）体验完整范围差异。
+            </div>
           </div>
           <a className="login-legacy-link" href="/demo.html">
             旧版工作台（保底） →

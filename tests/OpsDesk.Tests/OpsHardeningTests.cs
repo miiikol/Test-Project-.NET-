@@ -145,6 +145,40 @@ public sealed class OpsHardeningTests
     }
 
     [Fact]
+    public async Task Login_RateLimit_PermitLimitIsConfigurable_AndAllEightDemoAccountsCanLogin()
+    {
+        using var factory = new PrototypeApiFactory(
+            "Development",
+            new Dictionary<string, string?>
+            {
+                ["Seed:DemoProfile"] = "rich",
+                ["Auth:LoginRateLimit:PermitLimit"] = "8"
+            });
+        using var client = TestAuth.CreateAnonymousClient(factory);
+
+        var accounts = new[]
+        {
+            "admin", "admin2", "engineer", "engineer2", "engineer3", "employee", "employee2", "employee3"
+        };
+        foreach (var account in accounts)
+        {
+            var response = await client.PostAsJsonAsync(
+                "/api/auth/login",
+                new LoginRequest(account, PrototypeSeeder.GetDevPassword(account)),
+                TestAuth.JsonOptions);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        // 第 9 次超过配置值 8 → 429 rate_limited。
+        var limited = await client.PostAsJsonAsync(
+            "/api/auth/login",
+            new LoginRequest("admin", PrototypeSeeder.GetDevPassword("admin")),
+            TestAuth.JsonOptions);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.Contains("rate_limited", await limited.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task FailedWrite_ClosePendingHigh_IsAtomic_NoPartialHistoryOrVersionChange()
     {
         using var factory = new PrototypeApiFactory();
