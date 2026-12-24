@@ -323,8 +323,8 @@ PAD 桌面 GUI 与浏览器 E2E（Playwright 依赖本机 Edge）不进入 CI；
 - **认证边界**：无刷新令牌/服务端吊销/SSO/Entra；生产需评估 HttpOnly Cookie、CSRF、XSS 与密钥轮换。
 - **限流/转发头**：内存单实例、按连接 IP；反向代理部署需配置可信代理头并改为分布式限流。
 - **生产账号初始化**：Production 默认不写入演示种子，无正式 Bootstrap 管理员流程。
-- **PAD**：桌面 GUI 流手动运行、不进 CI；输出日期/文件名仍硬编码 `2026-12-13`；数据确定性依赖全新种子库（base 档 8 条；`-RichDemo` 的 24 条导出不适用于 PAD 对账与 E2E/视频/截图，这些证据仍基于 base 档）。
-- **前端**：JS 单包约 604.75 kB（gzip 168.26 kB）未做路由级拆包；浏览器 E2E 仅本机 Edge，未进 CI；`wwwroot/app` 为 gitignore 构建产物（`run-local-demo.ps1` 已自动构建，`-SkipWebBuild` 时使用 `/demo.html`）。
+- **PAD**：桌面 GUI 流手动运行、不进 CI；输出日期/文件名仍硬编码 `2026-12-13`；数据确定性依赖全新种子库（base 档 8 条；`-RichDemo` 的 24 条导出不适用于 PAD 对账；E2E 仍基于 base 档，演示视频与前端截图在 v1.1 收尾中已更新为 rich 档）。
+- **前端**：JS 单包约 605.79 kB（gzip 168.66 kB）未做路由级拆包；浏览器 E2E 仅本机 Edge，未进 CI；`wwwroot/app` 为 gitignore 构建产物（`run-local-demo.ps1` 已自动构建，`-SkipWebBuild` 时使用 `/demo.html`）。
 - **Docker 本机未实跑**：本机无 Docker CLI，容器验收以 CI `opsdesk-docker` 通过为准。
 - **可观测性**：无集中指标/追踪；仅有 `/health`、启动开关日志与默认控制台日志。
 

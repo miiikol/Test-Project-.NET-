@@ -371,7 +371,7 @@ curl -X PUT $BASE/api/tickets/<ticketId> \
 - 浏览器 UI 抽检（Playwright + 本机 Edge，1280×720 与 390×844）：登录页 8 账号两列布局无溢出（8 个 `.demo-account` 按钮，`scrollHeight=720`）；`employee2` 登录可见 5 条、`engineer3` 可见 4 条、`admin2` 可见 24 条且审批队列 6 条；390px 登录/仪表盘无横向溢出。
 - 测试：`tests/OpsDesk.Tests` **108/108**（新增 `RichDemoSeedTests` 3 + 可配置限流 1）、全解决方案 **224/224**；登录限流默认仍 5 次/分钟，本地演示脚本显式设 100；`Auth__LoginRateLimit__PermitLimit=8` 测试验证 8 账号全部可登录、第 9 次 429。
 - 前端：登录页 `DEMO_ACCOUNTS` 扩至 8 个多角色/多部门按钮与 `-RichDemo` 提示；`npm run build` 通过（CSS 22.24 kB / JS 605.65 kB，仍 >500 kB 未拆包）。
-- 边界：演示视频/10 张前端截图与 PAD 输出仍对应 base 8 条基线，未重录；rich 仅用于多角色/多部门演示，不改业务规则与导出列契约。
+- 边界：PAD 输入/输出与 E2E 仍对应 base 8 条基线；v1.1 收尾已把演示视频与 **15 张前端截图**更新为 rich 档（8 账号 / 24 工单），并修复 rich 导出提示不再写死“8 条种子”；rich 仅用于多角色/多部门演示与 UI 证据，不改业务规则与导出列契约。
 
 ### Week24（2026-12-16，v2.8 / 作品化收口）
 

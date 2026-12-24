@@ -146,20 +146,27 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 12. 退出登录切 employee：可见 4 条、导航无审批队列、详情按钮禁用并展示只读原因、导出禁用、`#/approvals` 提示 Admin 专属；
 13. 退出清会话；全程无未捕获 pageerror 与异常 console error。
 
-证据截图（`docs/images/`）：
+当前证据截图（`docs/images/`，**v1.1 rich 档**，15 张）：
 
 | 截图 | 说明 |
 | --- | --- |
-| `opsdesk-web-login.png` | 登录页（品牌区 + 演示账号 + 表单；截图为 Week23 base 三账号版本，Week24 登录页已扩为 8 账号两列，未重录截图） |
-| `opsdesk-web-dashboard.png` | Admin 仪表盘（KPI 3/3/8/3、分布图、待审批、近期工单） |
-| `opsdesk-web-ticket-detail.png` | 工单详情 #1（Pending、审批记录、时间线） |
-| `opsdesk-web-approval-409.png` | 关闭被 409 `approval_pending` 拦截的可读错误 |
-| `opsdesk-web-ticket-closed.png` | 审批通过后关闭成功 |
-| `opsdesk-web-ticket-reopened.png` | 重开 High 自动新建 Pending |
-| `opsdesk-web-reports.png` | 导出与报表（CSV 导出结果、High+未闭环、PAD 步骤） |
-| `opsdesk-web-approvals.png` | 审批队列（通过 #5 后自动刷新为 2 条） |
-| `opsdesk-web-mobile-dashboard.png` | 390px 移动端 Dashboard |
-| `opsdesk-web-mobile-tickets.png` | 390px 移动端工单卡片 |
+| `opsdesk-web-login.png` | 登录页（8 个多角色/多部门演示账号两列一键填入；Production 默认不写入演示账号的提示） |
+| `opsdesk-web-dashboard.png` | admin2 仪表盘（rich：High 未闭环 8 / 待审批 6 / 可见 24 / 已关闭 8、分布图、待审批队列、近期工单） |
+| `opsdesk-web-tickets.png` | 工单列表（rich 24 条；筛选/排序/分页；服务端按角色与部门限定范围） |
+| `opsdesk-web-ticket-detail.png` | 工单详情 #14 冲压机液压油温高（High / InProgress / Pending、审批记录、时间线） |
+| `opsdesk-web-approval-409.png` | #14 直接关闭被 409 `approval_pending` 拦截的可读错误（状态码 + 子错误码） |
+| `opsdesk-web-ticket-closed.png` | 审批通过后关闭成功（#14） |
+| `opsdesk-web-ticket-reopened.png` | 重开 High 自动新建 Pending（#14 v4） |
+| `opsdesk-web-ticket-rejected.png` | #20 叉车电池鼓包：最新审批已驳回（可重新发起审批） |
+| `opsdesk-web-reports.png` | 导出与报表（rich 导出 24 行 / 10 列；High+未闭环 8 条；PAD 使用 base 8 条基线的说明） |
+| `opsdesk-web-approvals.png` | 审批队列（rich 6 条 Pending：#1/#5/#7/#9/#14/#16） |
+| `opsdesk-web-role-engineer2.png` | engineer2（Production 工程师）仪表盘：仅本部门未闭环 7 条、审批/关闭只读 |
+| `opsdesk-web-role-employee2.png` | employee2（Logistics 员工）仪表盘：仅自己的 5 条、无审批队列 |
+| `opsdesk-web-role-employee2-tickets.png` | employee2 工单列表（5 条，仅本人创建） |
+| `opsdesk-web-mobile-dashboard.png` | 390px 移动端 Dashboard（rich） |
+| `opsdesk-web-mobile-tickets.png` | 390px 移动端工单卡片（rich） |
+
+> E2E 脚本（`opsdesk-web.e2e.mjs`）固定使用 **base 档 8 条**；运行 `run-web-e2e.ps1` 如指定 `-ScreenshotDir docs\images` 会把同名图片覆盖为 base 版。当前仓库的 15 张图片是 v1.1 rich 截图，日常复跑 E2E 建议用临时目录（如 `-ScreenshotDir .tmp\e2e-shots`），不要覆盖 rich 证据。rich 截图由独立 Playwright 采集（8 账号登录、admin2/#14/#20、engineer2/employee2），PAD 截图仍为 base 档。
 
 ## 8. 构建集成
 
@@ -170,12 +177,13 @@ powershell -ExecutionPolicy Bypass -File scripts\run-web-e2e.ps1 -ScreenshotDir 
 
 ## 9. 验证记录（2026-12-16）
 
-- `npm run build`（`apps/opsdesk-web`）：通过；产物 `index.html` 0.51 kB、CSS 22.01 kB、JS 604.75 kB（Vite 提示 >500 kB 未拆包，见 §10）。
-- `scripts/run-web-e2e.ps1 -ScreenshotDir docs\images`：退出码 0，`WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`，10 张截图全部有内容并逐张核验。
+- `npm run build`（`apps/opsdesk-web`）：通过；产物 `index.html` 0.53 kB、CSS 22.24 kB、JS 605.79 kB（Vite 提示 >500 kB 未拆包，见 §10）。
+- `scripts/run-web-e2e.ps1 -ScreenshotDir <临时目录>`：退出码 0，`WEB_E2E: PASS (30 checks)`、`WEB_E2E_SCRIPT: PASS`；E2E 仍使用 **base 档 8 条**，不覆盖当前 15 张 rich 截图。
 - `dotnet test DotNetM365Learning.sln -c Release`：**224/224**（OpsDesk **108/108**，含 Week24 多角色补充 `RichDemoSeedTests` 3 + 可配置限流 1；Maintenance.Api 70 + GraphDemo 12 + TicketBot 34）。
 - `scripts/run-local-demo.ps1`（Week24 起 6 步；STEP 1/6 自动构建前端、STEP 4/6 同时校验 `/demo.html` 与 `/app/` 200）：`APP: .../app/ -> HTTP 200 (root div)`、`RECONCILE: PASS`、`EXPORT: PASS`、`WEB_APP: .../app/`；`scripts/verify-pad-live.ps1`：`PAD_LIVE: PASS`（PAD 链路不受影响）。
 - 容器：本机无 Docker，`Dockerfile.opsdesk` 新阶段与 `/app/` 冒烟以 CI `opsdesk-web` 与 `opsdesk-docker` job 结果为准。
-- **Week24 补充（多角色丰富演示档）**：登录页 8 账号两列布局在 1280×720 与 390px 均无横向溢出；`run-local-demo.ps1 -RichDemo` 下 `employee2` 可见 5 条、`engineer3` 可见 4 条、`admin2` 可见 24 条且待审批 6 条（Playwright 抽检）；E2E（30 checks）与 10 张截图仍基于 base 档 8 条，未重录。
+- **v1.1 收尾（2026-12-24）**：登录页 8 账号两列布局在 1280×720 与 390px 均无横向溢出；`run-local-demo.ps1 -RichDemo` 下 `employee2` 可见 5 条、`engineer3` 可见 4 条、`admin2` 可见 24 条且待审批 6 条；前端 15 张 rich 截图（登录/仪表盘/列表/#14 详情/409/关闭/重开/#20 驳回/报表/审批队列/engineer2/employee2/employee2 列表/移动端）已更新；导出提示按当前可见条数动态显示，不再写死“8 条种子”。E2E（30 checks）仍固定 base 档；PAD 截图/输出保持 base 档。
+- 录制专用开关：`apps/opsdesk-web/src/toast.tsx` 支持 `window.__OPSDESK_CAPTURE__ = true` 时关闭瞬时 toast（仅用于无头 Edge 录屏，避免 Fluent Toast 门户导致合成帧空白）；正常使用与 E2E 不设置，toast 行为不变。
 
 ## 10. 已知边界与后续
 
